@@ -2,7 +2,7 @@ from frappe.website.page_renderers.base_renderer import BaseRenderer
 from frappe.website.page_renderers.template_page import TemplatePage
 
 THEME_SCRIPT = '<script src="/assets/biqat_lms/js/theme.js?v=1"></script>'
-CUSTOMIZATION_SCRIPT = '<script src="/assets/biqat_lms/js/lms_customizations.js?v=36"></script>'
+CUSTOMIZATION_SCRIPT = '<script src="/assets/biqat_lms/js/lms_customizations.js?v=37"></script>'
 COURSE_LANGUAGE_SCRIPT = '<script src="/assets/biqat_lms/js/course_languages.js?v=3"></script>'
 
 

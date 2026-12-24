@@ -403,13 +403,27 @@ function installUiStyles() {
 			padding-bottom: 0.875rem; margin-bottom: 0.5rem;
 			border-bottom: 1px solid var(--outline-gray-1, #e5e7eb);
 		}
-		.biqat-grading-filter { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.75rem; color: var(--ink-gray-5, #6b7280); }
-		.biqat-grading-filter select, .biqat-grading-search {
+		.biqat-grading-filter {
+			display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; max-width: 100%;
+			font-size: 0.75rem; color: var(--ink-gray-6, #525252);
+		}
+		.biqat-grading-search { flex: 1 1 12rem; min-width: 0; }
+		#${GRADING_PANEL_ID} :is(input:not([type="checkbox"]), select, textarea) {
 			border: 1px solid var(--outline-gray-2, #d1d5db); border-radius: 0.375rem;
 			padding: 0.375rem 0.5rem; font: inherit; font-size: 0.875rem;
-			background: var(--surface-white, #fff); color: var(--ink-gray-8, #1f2937);
+			background-color: var(--surface-gray-2, #f5f5f5); color: var(--ink-gray-9, #171717);
 		}
-		.biqat-grading-search { flex: 1; min-width: 12rem; }
+		#${GRADING_PANEL_ID} select {
+			appearance: auto; background-image: none; text-overflow: ellipsis;
+		}
+		[data-theme="dark"] #${GRADING_PANEL_ID} { color-scheme: dark; }
+		#${GRADING_PANEL_ID} :is(input, textarea)::placeholder {
+			color: var(--ink-gray-6, #525252); opacity: 1;
+		}
+		#${GRADING_PANEL_ID} :is(input, select, textarea):focus-visible {
+			outline: 2px solid var(--outline-gray-5, #737373); outline-offset: 2px;
+			box-shadow: none;
+		}
 		.biqat-grading-count { font-size: 0.75rem; color: var(--ink-gray-5, #6b7280); margin-bottom: 0.5rem; }
 		.biqat-grading-more { display: block; width: 100%; margin-top: 0.25rem; }
 		.biqat-grading-row[data-saved="true"] { border-color: var(--outline-green-2, #86efac); }
@@ -440,12 +454,6 @@ function installUiStyles() {
 			max-height: 12rem; overflow-y: auto;
 		}
 		.biqat-grading-controls { display: flex; flex-direction: column; gap: 0.5rem; }
-		.biqat-grading-controls textarea, .biqat-grading-attribution select, .biqat-grading-actions select,
-		.biqat-grading-actions input {
-			border: 1px solid var(--outline-gray-2, #d1d5db); border-radius: 0.375rem;
-			padding: 0.375rem 0.5rem; font: inherit; font-size: 0.875rem;
-			background: var(--surface-white, #fff); color: var(--ink-gray-8, #1f2937);
-		}
 		.biqat-grading-actions { display: flex; align-items: center; gap: 0.5rem; }
 		.biqat-grading-actions input[type="number"] { width: 5rem; }
 		.biqat-grading-actions button { margin-inline-start: auto; }
