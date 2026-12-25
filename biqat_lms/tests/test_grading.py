@@ -13,6 +13,8 @@ from biqat_lms.grading import (
 	notify_instructor_of_assignment,
 	set_my_notification_preference,
 )
+from biqat_lms.home_dashboard import get_home_dashboard
+from biqat_lms.workspaces import my_feedback, payments, review_course
 
 
 class TestBiqatGrading(FrappeTestCase):
@@ -77,6 +79,16 @@ class TestBiqatGrading(FrappeTestCase):
 				).insert(ignore_permissions=True)
 		finally:
 			frappe.flags.in_import = False
+
+		self.grant = frappe.get_doc(
+			{
+				"doctype": "Biqat Teaching Assignment",
+				"teacher": self.instructor_email,
+				"profile": self.profile.name,
+				"course": self.course.name,
+				"enabled": 1,
+			}
+		).insert()
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -155,7 +167,7 @@ class TestBiqatGrading(FrappeTestCase):
 
 	# -- caller resolution ------------------------------------------------
 
-	def test_instructor_is_recognised_by_profile_contact_email(self):
+	def test_instructor_is_recognised_by_assignment(self):
 		frappe.set_user(self.instructor_email)
 		context = get_grading_context()
 
@@ -237,9 +249,7 @@ class TestBiqatGrading(FrappeTestCase):
 		submission = self._create_assignment_submission()
 
 		frappe.set_user("Administrator")
-		self.assertIn(
-			submission.name, [row["id"] for row in list_gradings(search="Student")["rows"]]
-		)
+		self.assertIn(submission.name, [row["id"] for row in list_gradings(search="Student")["rows"]])
 		self.assertEqual(list_gradings(search="nobody-by-this-name")["rows"], [])
 
 	def test_queue_pages_oldest_first(self):
@@ -262,9 +272,7 @@ class TestBiqatGrading(FrappeTestCase):
 		frappe.set_user("Administrator")
 		grade_assignment_submission(submission.name, "Fail", "Missed the point.")
 
-		self.assertNotIn(
-			submission.name, [row["id"] for row in list_gradings(status="pending")["rows"]]
-		)
+		self.assertNotIn(submission.name, [row["id"] for row in list_gradings(status="pending")["rows"]])
 
 		graded = list_gradings(status="graded")["rows"]
 		row = next(row for row in graded if row["id"] == submission.name)
@@ -273,9 +281,7 @@ class TestBiqatGrading(FrappeTestCase):
 
 		# A grader can revise their own call.
 		grade_assignment_submission(submission.name, "Pass", "Revised after review.")
-		self.assertEqual(
-			frappe.db.get_value("LMS Assignment Submission", submission.name, "status"), "Pass"
-		)
+		self.assertEqual(frappe.db.get_value("LMS Assignment Submission", submission.name, "status"), "Pass")
 
 	def test_pending_count_tracks_the_queue(self):
 		frappe.set_user("Administrator")
@@ -298,9 +304,7 @@ class TestBiqatGrading(FrappeTestCase):
 
 		frappe.set_user("Administrator")
 		staff_options = get_grading_filters()
-		self.assertIn(
-			self.other_course.name, [row["name"] for row in staff_options["courses"]]
-		)
+		self.assertIn(self.other_course.name, [row["name"] for row in staff_options["courses"]])
 		self.assertIn(self.profile.name, [row["name"] for row in staff_options["instructors"]])
 
 	# -- assignment grading ----------------------------------------------
@@ -426,9 +430,7 @@ class TestBiqatGrading(FrappeTestCase):
 			notify_instructor_of_assignment(doc)
 		self.assertFalse(sendmail.called)
 
-		frappe.db.set_value(
-			"Biqat Instructor Profile", self.profile.name, "notify_on_submission", 1
-		)
+		frappe.db.set_value("Biqat Instructor Profile", self.profile.name, "notify_on_submission", 1)
 		with patch("biqat_lms.grading.frappe.sendmail") as sendmail:
 			notify_instructor_of_assignment(doc)
 
@@ -440,16 +442,215 @@ class TestBiqatGrading(FrappeTestCase):
 
 		set_my_notification_preference(1)
 		self.assertEqual(
-			frappe.db.get_value(
-				"Biqat Instructor Profile", self.profile.name, "notify_on_submission"
-			),
+			frappe.db.get_value("Biqat Instructor Profile", self.profile.name, "notify_on_submission"),
 			1,
 		)
 
 		set_my_notification_preference(0)
 		self.assertEqual(
-			frappe.db.get_value(
-				"Biqat Instructor Profile", self.profile.name, "notify_on_submission"
-			),
+			frappe.db.get_value("Biqat Instructor Profile", self.profile.name, "notify_on_submission"),
 			0,
 		)
+
+	def test_credit_alone_never_grants_access(self):
+		self.grant.enabled = 0
+		self.grant.save()
+		frappe.set_user(self.instructor_email)
+		for role in ("LMS Student", "Course Creator", "Batch Evaluator"):
+			with patch("biqat_lms.access.frappe.get_roles", return_value=[role]):
+				with self.assertRaises(frappe.PermissionError):
+					list_gradings()
+		self.assertEqual(get_home_dashboard("Finance")["options"], ["Learning"])
+
+	def test_change_of_contact_does_not_change_reviewer(self):
+		self.profile.contact_email = self.outsider_email
+		self.profile.save()
+		frappe.set_user(self.outsider_email)
+		with self.assertRaises(frappe.PermissionError):
+			get_pending_count()
+		frappe.set_user(self.instructor_email)
+		self.assertEqual(get_home_dashboard()["workspace"], "Teaching")
+		self.assertEqual(get_home_dashboard("Learning")["workspace"], "Learning")
+
+	def _add_group(self):
+		batch = frappe.get_doc(
+			{
+				"doctype": "LMS Batch",
+				"title": frappe.generate_hash(length=12),
+				"description": "Test",
+				"batch_details": "Test",
+				"start_date": frappe.utils.today(),
+				"end_date": frappe.utils.add_days(frappe.utils.today(), 7),
+				"start_time": "10:00:00",
+				"end_time": "11:00:00",
+				"medium": "Online",
+				"timezone": "Africa/Addis_Ababa",
+				"courses": [{"course": self.course.name}],
+			}
+		).insert()
+		frappe.get_doc(
+			{"doctype": "LMS Batch Enrollment", "member": self.student_email, "batch": batch.name}
+		).insert()
+		return batch.name
+
+	def test_batch_boundaries_on_both_submission_types(self):
+		legacy = self._create_assignment_submission()
+		first = self._add_group()
+		mine = self._create_assignment_submission()
+		quiz = self._create_open_ended_quiz_submission()
+		self.grant.batch = first
+		self.grant.save()
+		self._add_group()
+		ambiguous = self._create_assignment_submission()
+		second_quiz = self._create_open_ended_quiz_submission()
+		self.assertEqual(mine.biqat_batch, first)
+		self.assertFalse(ambiguous.biqat_batch)
+		frappe.set_user(self.instructor_email)
+		self.assertEqual(get_pending_count()["count"], 2)
+		self.assertEqual({r["id"] for r in list_gradings()["rows"]}, {mine.name, quiz.result[0].name})
+		for submission in (legacy, ambiguous):
+			with self.assertRaises(frappe.PermissionError):
+				grade_assignment_submission(submission.name, "Pass")
+		with self.assertRaises(frappe.PermissionError):
+			grade_quiz_answer(second_quiz.result[0].name, 10)
+		grade_assignment_submission(mine.name, "Pass")
+		grade_quiz_answer(quiz.result[0].name, 7)
+
+	def test_reviewer_cannot_mark_their_own_work(self):
+		submission = self._create_assignment_submission()
+		self.grant.teacher = self.student_email
+		self.grant.save()
+		frappe.set_user(self.student_email)
+		self.assertEqual(get_pending_count()["count"], 0)
+		with self.assertRaises(frappe.PermissionError):
+			grade_assignment_submission(submission.name, "Pass")
+
+	def test_regrade_to_zero_and_feedback_visibility(self):
+		submission = self._create_open_ended_quiz_submission()
+		frappe.set_user(self.instructor_email)
+		grade_quiz_answer(submission.result[0].name, 7)
+		grade_quiz_answer(submission.result[0].name, 0, "Please revise")
+		self.assertEqual(frappe.db.get_value("LMS Quiz Submission", submission.name, "percentage"), 0)
+		self.assertEqual(my_feedback(), [])
+		frappe.set_user(self.student_email)
+		self.assertEqual(my_feedback()[0].feedback, "Please revise")
+
+	def test_finance_is_separate_from_grading(self):
+		frappe.get_doc("User", self.outsider_email).add_roles("Biqat Finance Officer")
+		frappe.set_user(self.outsider_email)
+		self.assertEqual(get_home_dashboard()["options"], ["Finance", "Learning"])
+		with self.assertRaises(frappe.PermissionError):
+			list_gradings()
+		frappe.set_user(self.instructor_email)
+		with self.assertRaises(frappe.PermissionError):
+			payments()
+
+	def test_native_submission_access_is_private(self):
+		frappe.set_user(self.student_email)
+		doc = self._create_assignment_submission()
+		frappe.set_user("Administrator")
+		frappe.get_doc("User", self.outsider_email).add_roles("Batch Evaluator")
+		frappe.set_user(self.outsider_email)
+		self.assertFalse(frappe.has_permission(doc.doctype, "read", doc=doc))
+		self.assertEqual(frappe.get_list(doc.doctype, filters={"name": doc.name}), [])
+		frappe.set_user(self.student_email)
+		self.assertTrue(frappe.has_permission(doc.doctype, "read", doc=doc))
+
+	def test_author_must_submit_draft_for_review(self):
+		self.course.published = 0
+		self.course.status = "In Progress"
+		self.course.append("instructors", {"instructor": self.instructor_email})
+		self.course.save()
+		frappe.set_user(self.instructor_email)
+		review_course(self.course.name, "submit")
+		with self.assertRaises(frappe.PermissionError):
+			review_course(self.course.name, "publish")
+		frappe.set_user("Administrator")
+		review_course(self.course.name, "publish")
+		self.assertEqual(frappe.db.get_value("LMS Course", self.course.name, "published"), 1)
+
+	def test_attachment_requires_review_access_and_learner_ownership(self):
+		from biqat_lms.grading import download_assignment
+
+		doc = self._create_assignment_submission()
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"is_private": 1,
+				"file_name": "sample.txt",
+				"content": frappe.generate_hash(length=24),
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(file.delete, ignore_permissions=True)
+		frappe.db.set_value(doc.doctype, doc.name, "assignment_attachment", file.file_url)
+		frappe.set_user(self.instructor_email)
+		with self.assertRaises(frappe.PermissionError):
+			download_assignment(doc.name)
+		frappe.db.set_value("File", file.name, "owner", self.student_email)
+		download_assignment(doc.name)
+		self.assertEqual(frappe.local.response.filename, file.file_name)
+		frappe.set_user(self.outsider_email)
+		with self.assertRaises(frappe.PermissionError):
+			download_assignment(doc.name)
+		frappe.set_user("Administrator")
+
+	def test_reconciliation_is_independent_and_does_not_issue_a_seat(self):
+		from biqat_lms.workspaces import reconcile
+
+		row = frappe.get_doc(
+			{
+				"doctype": "LMS Payment",
+				"member": self.student_email,
+				"amount": 500,
+				"currency": "ETB",
+				"billing_name": "Test",
+				"payment_for_document_type": "LMS Course",
+				"payment_for_document": self.course.name,
+				"payment_received": 0,
+			}
+		)
+		row.insert(ignore_permissions=True, ignore_mandatory=True)
+		frappe.get_doc("User", self.outsider_email).add_roles("Biqat Finance Officer")
+		frappe.set_user(self.outsider_email)
+		with self.assertRaises(frappe.PermissionError):
+			reconcile(row.name)
+		frappe.db.set_value("LMS Payment", row.name, "payment_received", 1)
+		reconcile(row.name)
+		with self.assertRaises(frappe.ValidationError):
+			reconcile(row.name)
+		self.assertEqual(
+			frappe.db.get_value("LMS Payment", row.name, "biqat_checked_by"), self.outsider_email
+		)
+		self.assertFalse(
+			frappe.db.exists("LMS Enrollment", {"course": self.course.name, "member": self.student_email})
+		)
+
+	def test_creator_role_is_not_ownership(self):
+		frappe.get_doc("User", self.outsider_email).add_roles("Course Creator")
+		frappe.set_user(self.outsider_email)
+		self.assertFalse(frappe.has_permission("LMS Course", "write", doc=self.course))
+		with self.assertRaises(frappe.PermissionError):
+			list_gradings()
+
+	def test_student_form_submission_resolves_course_on_server(self):
+		a = frappe.get_doc(
+			{
+				"doctype": "LMS Assignment",
+				"title": frappe.generate_hash(length=12),
+				"type": "Text",
+				"question": "Draft the clause.",
+				"course": self.course.name,
+			}
+		).insert()
+		frappe.set_user(self.student_email)
+		doc = frappe.get_doc(
+			{
+				"doctype": "LMS Assignment Submission",
+				"assignment": a.name,
+				"member": self.student_email,
+				"answer": "My draft",
+			}
+		).insert()
+		self.assertEqual(doc.course, self.course.name)
+		frappe.set_user(self.instructor_email)
+		self.assertEqual(list_gradings()["rows"][0]["id"], doc.name)

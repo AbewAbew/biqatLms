@@ -7,9 +7,12 @@ from biqat_lms.home_dashboard import get_home_dashboard
 
 
 class TestHomeDashboard(FrappeTestCase):
-	def test_staff_uses_the_stock_instructor_home(self):
-		with patch("biqat_lms.home_dashboard.frappe.get_roles", return_value=["Moderator"]):
-			self.assertEqual(get_home_dashboard(), {"show": False})
+	def test_administrator_can_view_every_workspace(self):
+		frappe.set_user("Administrator")
+		options = get_home_dashboard()["options"]
+		self.assertEqual(options, ["Administration", "Academic", "Teaching", "Finance", "Learning"])
+		for option in options:
+			self.assertEqual(get_home_dashboard(option)["workspace"], option)
 
 	def test_learner_summary_uses_real_lms_records(self):
 		enrollments = [
@@ -18,7 +21,7 @@ class TestHomeDashboard(FrappeTestCase):
 			frappe._dict(progress=None),
 		]
 		with (
-			patch("biqat_lms.home_dashboard.frappe.get_roles", return_value=["LMS Student"]),
+			patch("biqat_lms.home_dashboard.workspace_options", return_value=["Learning"]),
 			patch("biqat_lms.home_dashboard.frappe.get_all", return_value=enrollments),
 			patch("biqat_lms.home_dashboard.frappe.db.get_value", return_value="Biqat Learner"),
 			patch("biqat_lms.home_dashboard.frappe.db.count", side_effect=[2, 1]),

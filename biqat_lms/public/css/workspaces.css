@@ -1,0 +1,90 @@
+.bq-work-mode:has(> #biqat-student-home-dashboard) > :not(#biqat-student-home-dashboard) {
+	display: none;
+}
+.bq-area,
+.bq-feedback {
+	color: var(--ink-gray-9);
+	font-size: 0.9375rem;
+	min-width: 0;
+}
+.bq-feedback {
+	margin: auto;
+	width: min(90vw, 42rem);
+	max-height: 80vh;
+	background: var(--surface-gray-1);
+	border-radius: 1rem;
+	padding: 1.5rem;
+}
+.bq-feedback::backdrop {
+	background: rgb(0 0 0 / 0.55);
+}
+.bq-feedback > button {
+	float: right;
+}
+.bq-feedback h2,
+.bq-area h1,
+.bq-area h2 {
+	font-weight: 600;
+	line-height: 1.35;
+	margin: 0.75rem 0;
+}
+.bq-area h1 {
+	font-size: 1.45rem;
+	overflow-wrap: anywhere;
+}
+.bq-feedback h2,
+.bq-area h2 {
+	font-size: 1.125rem;
+}
+.bq-area p,
+.bq-feedback p {
+	font-size: 0.875rem;
+	line-height: 1.55;
+	color: var(--ink-gray-7);
+	white-space: pre-line;
+}
+.bq-row,
+.bq-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.625rem;
+}
+.bq-actions {
+	margin: 0.875rem 0;
+}
+.bq-actions:empty,
+.bq-area:empty {
+	display: none;
+}
+.bq-row {
+	padding: 0.875rem 0;
+	border-top: 1px solid var(--outline-gray-2);
+}
+.bq-row > div {
+	flex: 1 1 15rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.bq-metrics {
+	display: grid;
+	gap: 0.875rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+	margin: 1.25rem 0;
+}
+.bq-metrics > div {
+	border-radius: 0.75rem;
+	border: 1px solid var(--outline-gray-2);
+	padding: 1rem;
+	background: var(--surface-gray-1);
+}
+.bq-metrics strong {
+	font-size: 1.625rem;
+	font-weight: 600;
+}
+.bq-area a.biqat-button {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	height: auto;
+}

@@ -5,8 +5,37 @@ INSTRUCTOR_PROFILE_LINK = "Biqat Instructor Profile"
 
 # All Biqat-owned columns on upstream doctypes are prefixed so a future Frappe
 # Learning release can add its own `graded`/`feedback` fields without colliding.
+BATCH_FIELD = {
+	"fieldname": "biqat_batch",
+	"label": "Teaching batch at submission",
+	"fieldtype": "Link",
+	"options": "LMS Batch",
+	"read_only": 1,
+	"insert_after": "course",
+}
 GRADING_CUSTOM_FIELDS = {
+	"LMS Payment": [
+		{
+			"fieldname": "biqat_checked_by",
+			"label": "Reconciled by",
+			"fieldtype": "Link",
+			"options": "User",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": "payment_received",
+		},
+		{
+			"fieldname": "biqat_checked_on",
+			"label": "Reconciled on",
+			"fieldtype": "Datetime",
+			"read_only": 1,
+			"no_copy": 1,
+			"insert_after": "biqat_checked_by",
+		},
+	],
+	"LMS Quiz Submission": [BATCH_FIELD.copy()],
 	"LMS Assignment Submission": [
+		BATCH_FIELD.copy(),
 		{
 			"fieldname": "biqat_attributed_instructor",
 			"label": "Attributed Instructor",

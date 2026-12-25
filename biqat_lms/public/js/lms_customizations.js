@@ -19,7 +19,6 @@ const GRADING_PANEL_ID = "biqat-grading-panel";
 const GRADING_BUTTON_ID = "biqat-grading-button";
 const EXPERT_COURSES_SECTION_ID = "biqat-expert-courses";
 const HOME_DASHBOARD_ID = "biqat-student-home-dashboard";
-const HOME_DASHBOARD_CACHE_MS = 60_000;
 const SIDEBAR_TRANSLATIONS = Object.freeze({
 	Home: "መነሻ",
 	Search: "ፍለጋ",
@@ -1734,9 +1733,11 @@ function renderAssignmentRow(submission, context) {
 			controls.append(actions);
 
 			const detail = createSubmissionDetail(submission.prompt, submission.answer, controls);
-			if (submission.attachment) {
+			if (submission.attachment?.startsWith("/private/files/") || submission.attachment?.startsWith("/files/")) {
 				const link = createTextElement("a", "Open submitted file", "biqat-grading-attachment");
-				link.href = submission.attachment;
+				link.href = submission.attachment.startsWith("/private/")
+					? GRADING_API_BASE + ".download_assignment?submission=" + encodeURIComponent(submission.id)
+					: submission.attachment;
 				link.target = "_blank";
 				link.rel = "noopener";
 				detail.insertBefore(link, detail.lastChild);
@@ -2333,8 +2334,9 @@ function renderManagedInstructorPicker(picker, profiles, resourceType, resourceN
 	updateSummary();
 }
 
-let homeDashboardCache;
+
 let homeDashboardPromise;
+let homeDashboardFailed = false;
 
 function isLmsHomePath() {
 	const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -2441,7 +2443,7 @@ function renderStudentHomeDashboard(dashboard, data, nativeHeading) {
 
 	dashboard.querySelector('[data-biqat-home-link="courses"]').href = `${basePath}/courses`;
 	dashboard.querySelector('[data-biqat-home-link="batches"]').href = `${basePath}/batches`;
-	dashboard.querySelector('[data-biqat-home-link="certificates"]').href = `${basePath}/user/${encodeURIComponent(data.user)}/certificates`;
+	dashboard.querySelector('[data-biqat-home-link="certificates"]').href = `${basePath}/user/${encodeURIComponent(data.username || data.user)}/certificates`;
 
 	dashboard.hidden = false;
 	dashboard.dataset.state = "ready";
@@ -2449,24 +2451,16 @@ function renderStudentHomeDashboard(dashboard, data, nativeHeading) {
 }
 
 function loadHomeDashboardData() {
-	const now = Date.now();
-	if (homeDashboardCache && now - homeDashboardCache.loadedAt < HOME_DASHBOARD_CACHE_MS) {
-		return Promise.resolve(homeDashboardCache.data);
-	}
 	if (homeDashboardPromise) return homeDashboardPromise;
-
+	const user = new URLSearchParams(document.cookie.split("; ").join("&")).get("user_id");
+	const workspace = localStorage.getItem("biqat.home." + user);
 	homeDashboardPromise = apiCall(
 		"get_home_dashboard",
-		{},
+		{ workspace },
 		"/api/method/biqat_lms.home_dashboard"
-	)
-		.then((data) => {
-			homeDashboardCache = { data, loadedAt: Date.now() };
-			return data;
-		})
-		.finally(() => {
-			homeDashboardPromise = null;
-		});
+	).finally(() => {
+		homeDashboardPromise = null;
+	});
 	return homeDashboardPromise;
 }
 
@@ -2479,17 +2473,11 @@ function removeStudentHomeDashboard() {
 
 async function ensureStudentHomeDashboard() {
 	if (!isLmsHomePath()) {
+		homeDashboardFailed = false;
 		removeStudentHomeDashboard();
 		return;
 	}
-	if (document.getElementById(HOME_DASHBOARD_ID)) return;
-	if (
-		homeDashboardCache?.data?.show === false &&
-		Date.now() - homeDashboardCache.loadedAt < HOME_DASHBOARD_CACHE_MS
-	) {
-		return;
-	}
-
+	if (homeDashboardFailed || document.getElementById(HOME_DASHBOARD_ID)) return;
 	const page = findLmsHomePage();
 	if (!page) return;
 	const nativeHeading = page.querySelector(":scope > .space-y-2");
@@ -2503,13 +2491,15 @@ async function ensureStudentHomeDashboard() {
 		const data = await loadHomeDashboardData();
 		if (!dashboard.isConnected || !isLmsHomePath()) return;
 		if (!data?.show) {
+			homeDashboardFailed = true;
 			dashboard.remove();
 			return;
 		}
-		renderStudentHomeDashboard(dashboard, data, nativeHeading);
+		window.biqatRenderWorkspace(dashboard, data, nativeHeading);
 	} catch (error) {
 		// Keep the stock LMS Home fully usable when the optional dashboard fails.
 		console.warn("Biqat Home dashboard could not be loaded", error);
+		homeDashboardFailed = true;
 		dashboard.remove();
 	}
 }

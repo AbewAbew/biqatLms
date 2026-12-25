@@ -93,6 +93,7 @@ home_page = "menbere-tsehay"
 after_install = [
 	"biqat_lms.setup.site_defaults.configure_ethiopian_site_defaults",
 	"biqat_lms.setup.grading_fields.create_grading_custom_fields",
+	"biqat_lms.access.install_roles",
 	"biqat_lms.course_languages.create_course_language_field",
 ]
 
@@ -103,6 +104,7 @@ after_migrate = [
 	"biqat_lms.setup.programs.sync_program_member_counts",
 	"biqat_lms.setup.instructor_profiles.prune_orphaned_instructor_attributions",
 	"biqat_lms.setup.grading_fields.create_grading_custom_fields",
+	"biqat_lms.access.install_roles",
 ]
 
 # Uninstallation
@@ -166,7 +168,21 @@ _lms_course_patch.apply()
 # ---------------
 # Hook on document methods and events
 
+permission_query_conditions = {
+	"LMS Assignment Submission": "biqat_lms.access.assignment_query",
+	"LMS Quiz Submission": "biqat_lms.access.quiz_query",
+	"LMS Payment": "biqat_lms.access.payment_query",
+}
+
+has_permission = {
+	"LMS Course": "biqat_lms.access.course_permission",
+	"LMS Assignment Submission": "biqat_lms.access.submission_permission",
+	"LMS Quiz Submission": "biqat_lms.access.submission_permission",
+	"LMS Payment": "biqat_lms.access.payment_permission",
+}
+
 doc_events = {
+	"LMS Course": {"validate": "biqat_lms.workspaces.guard_publication"},
 	"Chapa Settings": {
 		"on_update": "biqat_lms.setup.payment_defaults.create_chapa_gateway",
 	},
@@ -177,9 +193,13 @@ doc_events = {
 		"validate": "biqat_lms.setup.payment_defaults.validate_payment_configuration",
 	},
 	"LMS Assignment Submission": {
+		"before_insert": "biqat_lms.access.capture_batch",
+		"validate": "biqat_lms.access.protect_submission",
 		"after_insert": "biqat_lms.grading.notify_instructor_of_assignment",
 	},
 	"LMS Quiz Submission": {
+		"before_insert": "biqat_lms.access.capture_batch",
+		"validate": "biqat_lms.access.protect_submission",
 		"after_insert": "biqat_lms.grading.notify_instructor_of_quiz",
 	},
 }
@@ -187,6 +207,7 @@ doc_events = {
 # Keep the stock payment integrations installed, but expose only the gateways
 # selected for the Biqat LMS administrator interface.
 override_whitelisted_methods = {
+	"lms.lms.api.save_role": "biqat_lms.access.save_role",
 	"frappe.client.get_list": "biqat_lms.api.get_list",
 	# The LMS bundle targets a newer Frappe than the pinned one; without this the
 	# missing endpoint logs a traceback in the console on every page load.

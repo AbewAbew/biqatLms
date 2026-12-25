@@ -1,11 +1,6 @@
 """Managed-instructor and staff grading for assignments and open-ended quiz answers.
 
-Frappe Learning only lets `PRIVILEGED_ROLES` grade a submission, and those roles
-carry broad Desk access. A Biqat managed instructor is deliberately not a Frappe
-User with any role at all, so grading is exposed through the narrow whitelisted
-API in this module instead: every entry point resolves the caller to either
-Biqat staff or exactly one enabled Biqat Instructor Profile, scopes the work to
-that profile's attributed courses, and writes with `ignore_permissions`.
+Reviewers are assigned explicitly, independently of public credit.
 
 Both writes deliberately avoid `Document.save()`:
 
@@ -24,7 +19,9 @@ import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
 from frappe.utils import cint, get_url, validate_email_address
-from lms.lms.utils import PRIVILEGED_ROLES, get_lms_route
+from lms.lms.utils import get_lms_route
+
+from biqat_lms.access import assert_review, resolve_grader, review_condition
 
 ASSIGNMENT_SUBMISSION = "LMS Assignment Submission"
 QUIZ_RESULT = "LMS Quiz Result"
@@ -43,57 +40,10 @@ MAX_PENDING_ROWS = 500
 # ---------------------------------------------------------------------------
 
 
-def resolve_grader():
-	"""Identify the caller as Biqat staff or a single managed instructor.
-
-	Staff are unscoped. A managed instructor is recognised purely by their
-	profile's private contact email matching their login, so signing in with
-	Google is all the provisioning they need.
-	"""
-	user = frappe.session.user
-	if not user or user == "Guest":
-		frappe.throw(_("Please sign in to grade submissions."), frappe.PermissionError)
-
-	if user == "Administrator" or PRIVILEGED_ROLES & set(frappe.get_roles()):
-		return frappe._dict({"kind": "staff", "profile": None, "user": user})
-
-	profile = _profile_for_user(user)
-	if profile:
-		return frappe._dict({"kind": "instructor", "profile": profile, "user": user})
-
-	frappe.throw(_("You do not have permission to grade submissions."), frappe.PermissionError)
-
-
-def _profile_for_user(user: str) -> str | None:
-	email = (frappe.db.get_value("User", user, "email") or user or "").strip()
-	if not email or not validate_email_address(email):
-		return None
-	return frappe.db.get_value(INSTRUCTOR_PROFILE, {"contact_email": email, "enabled": 1}, "name")
-
-
-def _scoped_courses(grader) -> list[str] | None:
-	"""Courses the grader may act on. None means unscoped (staff)."""
+def _scoped_courses(grader):
 	if grader.kind == "staff":
 		return None
-	return frappe.get_all(
-		"Biqat Instructor Course",
-		filters={
-			"parent": grader.profile,
-			"parenttype": INSTRUCTOR_PROFILE,
-			"parentfield": "courses",
-		},
-		pluck="course",
-	)
-
-
-def _assert_course_allowed(grader, course: str):
-	courses = _scoped_courses(grader)
-	if courses is None:
-		return
-	if not course or course not in courses:
-		frappe.throw(
-			_("You are not the assigned instructor for this course."), frappe.PermissionError
-		)
+	return sorted({row.course for row in grader.grants})
 
 
 def _default_attribution(course: str) -> str | None:
@@ -119,7 +69,12 @@ def _resolve_attribution(grader, course: str, attributed_to: str | None) -> str 
 		return grader.profile
 
 	if attributed_to:
-		if not frappe.db.exists(INSTRUCTOR_PROFILE, {"name": attributed_to, "enabled": 1}):
+		if not frappe.db.exists(INSTRUCTOR_PROFILE, {"name": attributed_to, "enabled": 1}) or (
+			course not in _courses_for_profile(attributed_to)
+			and not frappe.db.exists(
+				"Biqat Teaching Assignment", {"profile": attributed_to, "course": course, "enabled": 1}
+			)
+		):
 			frappe.throw(_("That instructor profile is unavailable."), frappe.ValidationError)
 		return attributed_to
 
@@ -201,7 +156,7 @@ def get_pending_count():
 	if courses is not None and not courses:
 		return {"count": 0}
 
-	rows = _assignment_rows(courses, PENDING, None) + _quiz_rows(courses, PENDING, None)
+	rows = _assignment_rows(grader, courses, PENDING, None) + _quiz_rows(grader, courses, PENDING, None)
 	return {"count": len(rows)}
 
 
@@ -233,9 +188,9 @@ def list_gradings(
 
 	rows = []
 	if kind in (None, "", "assignment"):
-		rows.extend(_assignment_rows(courses, status, search))
+		rows.extend(_assignment_rows(grader, courses, status, search))
 	if kind in (None, "", "quiz"):
-		rows.extend(_quiz_rows(courses, status, search))
+		rows.extend(_quiz_rows(grader, courses, status, search))
 
 	rows.sort(key=lambda row: str(row.get("submitted") or ""))
 	total = len(rows)
@@ -277,46 +232,28 @@ def _courses_for_profile(profile: str) -> list[str]:
 	)
 
 
-def _assignment_rows(courses: list[str] | None, status: str, search: str | None) -> list[dict]:
-	filters = {}
-	if status == PENDING:
-		filters["status"] = UNGRADED
-	elif status == GRADED:
-		filters["status"] = ["!=", UNGRADED]
+def _assignment_rows(grader, courses: list[str] | None, status: str, search: str | None) -> list[dict]:
+	conditions = [review_condition(grader, "a")]
+	values = []
+	if status in (PENDING, GRADED):
+		conditions.append("a.status = %s" if status == PENDING else "a.status != %s")
+		values.append(UNGRADED)
 	if courses is not None:
-		filters["course"] = ["in", courses]
-
-	or_filters = None
+		conditions.append("a.course IN %s")
+		values.append(tuple(courses))
 	if search:
-		term = f"%{search.strip()}%"
-		or_filters = {
-			"member_name": ["like", term],
-			"member": ["like", term],
-			"assignment_title": ["like", term],
-		}
-
-	rows = frappe.get_all(
-		ASSIGNMENT_SUBMISSION,
-		filters=filters,
-		or_filters=or_filters,
-		fields=[
-			"name",
-			"assignment",
-			"assignment_title",
-			"course",
-			"member",
-			"member_name",
-			"question",
-			"answer",
-			"type",
-			"assignment_attachment",
-			"status",
-			"comments",
-			"biqat_attributed_instructor",
-			"creation",
-		],
-		order_by="creation asc",
-		limit_page_length=MAX_PENDING_ROWS,
+		conditions.append("(a.member_name LIKE %s OR a.member LIKE %s OR a.assignment_title LIKE %s)")
+		values.extend([f"%{search.strip()}%"] * 3)
+	values.append(MAX_PENDING_ROWS)
+	rows = frappe.db.sql(
+		f"""SELECT a.name, a.assignment_title, a.course, a.member, a.member_name,
+			a.question, a.answer, a.type, a.assignment_attachment, a.status,
+			a.comments, a.biqat_attributed_instructor, a.creation
+			FROM `tabLMS Assignment Submission` a
+			WHERE {" AND ".join(conditions)}
+			ORDER BY a.creation ASC LIMIT %s""",
+		tuple(values),
+		as_dict=True,
 	)
 	_attach_course_titles(rows)
 	_attach_instructor_names(rows)
@@ -342,8 +279,8 @@ def _assignment_rows(courses: list[str] | None, status: str, search: str | None)
 	]
 
 
-def _quiz_rows(courses: list[str] | None, status: str, search: str | None) -> list[dict]:
-	conditions = ""
+def _quiz_rows(grader, courses: list[str] | None, status: str, search: str | None) -> list[dict]:
+	conditions = " AND " + review_condition(grader, "submission")
 	values: list = [QUIZ_SUBMISSION, OPEN_ENDED]
 
 	if status == PENDING:
@@ -430,9 +367,7 @@ def _attach_course_titles(rows: list) -> None:
 	if not names:
 		return
 	titles = dict(
-		frappe.get_all(
-			"LMS Course", filters={"name": ["in", names]}, fields=["name", "title"], as_list=True
-		)
+		frappe.get_all("LMS Course", filters={"name": ["in", names]}, fields=["name", "title"], as_list=True)
 	)
 	for row in rows:
 		row["course_title"] = titles.get(row.get("course")) or row.get("course")
@@ -440,7 +375,9 @@ def _attach_course_titles(rows: list) -> None:
 
 def _attach_instructor_names(rows: list) -> None:
 	"""Show who a graded item is credited to without a per-row lookup."""
-	names = list({row.get("biqat_attributed_instructor") for row in rows if row.get("biqat_attributed_instructor")})
+	names = list(
+		{row.get("biqat_attributed_instructor") for row in rows if row.get("biqat_attributed_instructor")}
+	)
 	titles = (
 		dict(
 			frappe.get_all(
@@ -479,13 +416,13 @@ def grade_assignment_submission(
 	doc = frappe.db.get_value(
 		ASSIGNMENT_SUBMISSION,
 		submission,
-		["name", "course", "member", "assignment", "assignment_title"],
+		["name", "course", "biqat_batch", "member", "assignment", "assignment_title"],
 		as_dict=True,
 	)
 	if not doc:
 		frappe.throw(_("Submission not found."), frappe.DoesNotExistError)
 
-	_assert_course_allowed(grader, doc.course)
+	assert_review(grader, doc)
 	attribution = _resolve_attribution(grader, doc.course, attributed_to)
 
 	frappe.db.set_value(
@@ -520,22 +457,27 @@ def grade_quiz_answer(
 	row = frappe.db.get_value(
 		QUIZ_RESULT,
 		quiz_result,
-		["name", "parent", "marks_out_of"],
+		["name", "parent", "marks_out_of", "question_name", "parenttype", "parentfield"],
 		as_dict=True,
 	)
-	if not row:
+	if (
+		not row
+		or row.parenttype != QUIZ_SUBMISSION
+		or row.parentfield != "result"
+		or frappe.db.get_value("LMS Question", row.question_name, "type") != OPEN_ENDED
+	):
 		frappe.throw(_("Answer not found."), frappe.DoesNotExistError)
 
 	submission = frappe.db.get_value(
 		QUIZ_SUBMISSION,
 		row.parent,
-		["name", "course", "member", "quiz_title", "score_out_of"],
+		["name", "course", "biqat_batch", "member", "quiz_title", "score_out_of"],
 		as_dict=True,
 	)
 	if not submission:
 		frappe.throw(_("Quiz submission not found."), frappe.DoesNotExistError)
 
-	_assert_course_allowed(grader, submission.course)
+	assert_review(grader, submission)
 	attribution = _resolve_attribution(grader, submission.course, attributed_to)
 
 	marks = cint(marks)
@@ -573,7 +515,7 @@ def _recalculate_quiz_score(submission) -> None:
 		)[0][0]
 	)
 	values = {"score": score}
-	if score and cint(submission.score_out_of):
+	if cint(submission.score_out_of):
 		values["percentage"] = (score / cint(submission.score_out_of)) * 100
 
 	frappe.db.set_value(QUIZ_SUBMISSION, submission.name, values)
@@ -677,6 +619,8 @@ def notify_instructor_of_assignment(doc, method=None):
 	"""Alert the course's managed instructors that work is waiting."""
 	_alert_instructors(
 		course=doc.course,
+		batch=doc.biqat_batch,
+		member=doc.member,
 		subject=_("New assignment submission to review"),
 		detail=_("{0} submitted {1}.").format(doc.member_name or doc.member, doc.assignment_title or ""),
 	)
@@ -688,6 +632,8 @@ def notify_instructor_of_quiz(doc, method=None):
 		return
 	_alert_instructors(
 		course=doc.course,
+		batch=doc.biqat_batch,
+		member=doc.member,
 		subject=_("New quiz answers to review"),
 		detail=_("{0} submitted {1}.").format(doc.member_name or doc.member, doc.quiz_title or ""),
 	)
@@ -711,7 +657,7 @@ def _submission_has_open_ended(submission: str) -> bool:
 	)
 
 
-def _alert_instructors(course: str, subject: str, detail: str) -> None:
+def _alert_instructors(course, batch, member, subject, detail) -> None:
 	"""Email the attributed instructors who have opted in.
 
 	Alerts are opt-in per profile so an instructor on a large cohort is not
@@ -721,22 +667,18 @@ def _alert_instructors(course: str, subject: str, detail: str) -> None:
 		return
 
 	recipients = frappe.db.sql(
-		f"""
-			SELECT profile.contact_email
-			FROM `tabBiqat Instructor Course` AS assignment
-			INNER JOIN `tab{INSTRUCTOR_PROFILE}` AS profile
-				ON profile.name = assignment.parent
-			WHERE assignment.parenttype = %s
-				AND assignment.parentfield = 'courses'
-				AND assignment.course = %s
-				AND profile.enabled = 1
-				AND IFNULL(profile.notify_on_submission, 0) = 1
-				AND IFNULL(profile.contact_email, '') != ''
-		""",
-		(INSTRUCTOR_PROFILE, course),
+		"""SELECT DISTINCT u.email
+			FROM `tabBiqat Teaching Assignment` a
+			JOIN `tabUser` u ON u.name=a.teacher AND u.enabled=1
+			JOIN `tabBiqat Instructor Profile` p ON p.name=a.profile AND p.enabled=1
+			WHERE a.enabled=1 AND a.course=%s AND p.notify_on_submission=1
+			AND u.name != %s AND (IFNULL(a.batch, '')='' OR (a.batch=%s AND EXISTS (
+				SELECT 1 FROM `tabBatch Course` bc WHERE bc.parent=a.batch
+				AND bc.parenttype='LMS Batch' AND bc.course=a.course)))""",
+		(course, member, batch),
 		pluck=True,
 	)
-	recipients = [email for email in dict.fromkeys(recipients) if validate_email_address(email)]
+	recipients = [email for email in recipients if validate_email_address(email)]
 	if not recipients:
 		return
 
@@ -752,3 +694,28 @@ def _alert_instructors(course: str, subject: str, detail: str) -> None:
 		""",
 		now=False,
 	)
+
+
+@frappe.whitelist()
+def download_assignment(submission: str):
+	"""Authorize each download against the submission, never a caller-supplied file URL."""
+	grader = resolve_grader()
+	doc = frappe.db.get_value(
+		ASSIGNMENT_SUBMISSION,
+		submission,
+		["name", "member", "course", "biqat_batch", "assignment_attachment"],
+		as_dict=True,
+	)
+	if not doc or not (doc.assignment_attachment or "").startswith("/private/files/"):
+		frappe.throw(_("Private submission file not found."), frappe.PermissionError)
+	assert_review(grader, doc)
+	# The LMS uploader creates a private file owned by the submitting learner.
+	name = frappe.db.get_value(
+		"File", {"owner": doc.member, "file_url": doc.assignment_attachment, "is_private": 1}
+	)
+	if not name:
+		frappe.throw(_("Unable to verify submission file ownership."), frappe.PermissionError)
+	file = frappe.get_doc("File", name)
+	frappe.local.response.filename = file.file_name
+	frappe.local.response.filecontent = file.get_content()
+	frappe.local.response.type = "download"

@@ -12,9 +12,9 @@ publishes the learning experience.
 | Biqat publishing team | Builds, edits, tests, prices and publishes courses |
 | Student | Registers, enrolls, studies and completes assessments |
 
-An external instructor does not need a Frappe User account. If the instructor
-also wants to study a course, they can register as a normal `LMS Student`; that
-student account is not connected to the public instructor profile.
+A contributor can supply materials without an account. After the workspace
+migration, create a **Biqat Teaching Assignment** for an approved grader.
+See the [staff handbook](ROLES_AND_BATCHES.md) for onboarding and batch limits.
 
 ## Why Biqat profiles are separate
 
@@ -45,7 +45,7 @@ Complete the following fields:
 - Full Name
 - Professional Title
 - Organization
-- Contact Email (internal and never returned by the public API)
+- Contact Email (private, used for invitations)
 - LinkedIn URL
 - Profile Photo
 - Cover Image
@@ -79,8 +79,8 @@ allows the following public roles:
 Use **Display Order** when several experts belong to the same course. Lower
 numbers appear first.
 
-Saving this table changes public attribution only. It does not create a User,
-assign an LMS role or grant permission to edit the course.
+Saving this table changes public instructor credit only. It does not create a User, assign an LMS role
+or grant permission to edit the course.
 
 ## Public behavior
 
@@ -110,9 +110,9 @@ LMS falls back to its stock editor attribution.
 
 ## Internal access rule
 
-Only trusted Biqat publishing accounts should receive `Moderator`,
-`Course Creator` or `System Manager` access. External instructors should remain
-ordinary students or have no account at all.
+A grader needs only an ordinary user and an enabled teaching assignment.
+Course Creator and Batch Evaluator no longer grant institution-wide Biqat
+grading. Moderator, System Manager and Administrator retain that access.
 
 ## Deployment
 

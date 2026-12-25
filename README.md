@@ -2,6 +2,9 @@
 
 Customizations and integrations for the Biqat Frappe Learning platform.
 
+For account setup, instructor access, courses versus batches and the available
+role-specific home screens, see the [staff handbook](docs/ROLES_AND_BATCHES.md).
+
 The complete, dated technical handover for the initial installation and
 customization session is available in
 [`docs/IMPLEMENTATION_HISTORY.md`](docs/IMPLEMENTATION_HISTORY.md). It covers
@@ -289,6 +292,13 @@ Nginx. The following VM-specific fixes were required:
   `biqat.localhost`.
 
 ## Deploy a tested change from GitHub
+
+**First upgrade to role-specific Home screens** — Follow the
+[access review and rollout checklist](docs/ROLES_AND_BATCHES.md#upgrade-an-existing-bench).
+After pulling the app and before migration, privately run
+`bench --site biqat.localhost execute biqat_lms.access.review_existing_access`.
+After migration create approved teaching assignments. Instructor email matches,
+Course Creator and Batch Evaluator no longer grant access to the grading queue.
 
 Run these commands on the production VM. Create the backup before pulling new
 code:
