@@ -74,15 +74,29 @@ bench build --app biqat_lms
 bench --site learning.localhost run-tests --app biqat_lms
 ```
 
+## Building LMS user settings
+
+`bench build --app biqat_lms` runs the Biqat build script. It copies the pinned
+LMS frontend to a temporary directory, uses its installed dependencies, applies
+`scripts/lms-2.60.1.patch` and builds into `biqat_lms/public/frontend`. The
+LMS checkout stays unchanged. The renderer uses the Biqat entry when built,
+with the upstream entry as a fallback. Run `yarn test` in the Biqat app to test
+the patched member dialog. Review the patch before changing LMS versions.
+If Vite is missing, run `yarn --cwd apps/lms/frontend install --frozen-lockfile`
+from the Bench directory before rebuilding. Use Node 22 or later and Yarn 1.
+After deployment, verify **Settings → Users → New → Finance Officer** and
+sign in with a separate finance account. The Administrator tab switcher alone
+does not test account routing.
+
 ## Menbere Tsehay landing page and course languages
 
 The public root `/` serves **Menbere Tsehay Training Series**, using the supplied
 black-and-gold solar design with legal-training copy. The supplied gold scales
 logo appears in the header and browser tab; its original PNG is included in
 `biqat_lms/public/images/menbere-tsehay-logo.png`. **Explore Courses** links
-to `/lms/courses` (or the configured LMS base path). `/lms` retains the learner
-dashboard and OAuth's `/me` fallback. Existing role or portal homepage overrides
-still take precedence for signed-in users.
+to `/lms/courses` (or the configured LMS base path). Signed-in users open their role-specific
+Home at the configured LMS path. The public landing page redirects signed-in
+visitors there as well. Links to specific lessons and courses remain available.
 
 The four expandable rows describe the series's learning focus, rather than
 advertising unconfirmed course titles or accreditation. Native HTML accordions

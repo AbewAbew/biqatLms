@@ -88,3 +88,19 @@
 	overflow-wrap: anywhere;
 	height: auto;
 }
+
+/* Restore normal navigation automatically when leaving Finance or LMS Home. */
+body:has(#biqat-student-home-dashboard[data-workspace="Finance"])
+	:is(
+		[data-sidebar-group="Learning"],
+		[data-sidebar-group="Assessments"],
+		[data-sidebar-tab]:not([data-sidebar-tab="Home"]),
+		#biqat-grading-button
+	) {
+	display: none;
+}
+
+/* Keep member role names legible in Frappe's dark and light dialogs. */
+[role="dialog"] .grid:has(> .lms-switch:nth-child(4)) > .lms-switch [data-slot="label"] {
+	color: var(--ink-gray-8);
+}

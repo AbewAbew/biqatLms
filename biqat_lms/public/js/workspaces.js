@@ -42,6 +42,13 @@
 	}
 	function finance(parent, data) {
 		const panel = el("section");
+		parent.append(el("h2", "Payment reconciliation"));
+		parent.append(
+			el(
+				"p",
+				"Match received payments to your bank or cash register. Marking a payment reconciled records your check and leaves enrollment unchanged.",
+			),
+		);
 		parent.append(panel);
 		let page = 0,
 			filter = "all";
@@ -65,7 +72,15 @@
 					),
 				);
 			panel.append(controls);
-			if (!result.rows.length) panel.append(el("p", "No matching payments."));
+			if (!result.rows.length)
+				panel.append(
+					el(
+						"p",
+						filter === "all"
+							? "No payments have been recorded yet."
+							: "No matching payments.",
+					),
+				);
 			for (const r of result.rows) {
 				const actions = [];
 				if (r.payment_received && !r.own && !r.biqat_checked_by) {
@@ -133,7 +148,7 @@
 		const base = getLmsBasePath(),
 			current = data.workspace;
 		const course = (c) => href("Review course", base + "/courses/" + encodeURIComponent(c.name));
-		const key = "biqat.home." + data.user;
+		const key = workspaceKey(data.user);
 		const parent = dashboard.parentElement;
 		let request = 0;
 		async function switchTo(workspace) {
@@ -145,7 +160,7 @@
 			);
 			if (seq !== request || !dashboard.isConnected || !isLmsHomePath()) return;
 
-			localStorage.setItem(key, next.workspace);
+			sessionStorage.setItem(key, next.workspace);
 			render(dashboard, next, heading);
 		}
 		const review = (c, action) => async () => {
@@ -154,6 +169,7 @@
 			await switchTo(current);
 		};
 		dashboard.replaceChildren();
+		dashboard.dataset.workspace = current;
 		const bar = el("nav", "", "bq-actions");
 		bar.setAttribute("aria-label", "Workspace");
 		if (data.options.length > 1) {
@@ -187,7 +203,9 @@
 					Payments: data.payments,
 				});
 				actions.append(
-					href("Manage users", "/app/user"),
+					window.biqatOpenUsers && !window.matchMedia("(max-width: 639px)").matches
+						? button("Manage users", window.biqatOpenUsers)
+						: href("Manage users", "/app/user"),
 					href("Teaching assignments", "/app/biqat-teaching-assignment"),
 					button("Instructor profiles", openInstructorManager),
 					href("Settings", "/app/lms-settings"),

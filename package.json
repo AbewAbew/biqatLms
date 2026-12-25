@@ -1,0 +1,8 @@
+{
+  "name": "biqat_lms",
+  "private": true,
+  "scripts": {
+    "build": "python3 scripts/build_lms.py",
+    "test": "python3 scripts/build_lms.py --test"
+  }
+}

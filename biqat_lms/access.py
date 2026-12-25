@@ -52,7 +52,7 @@ def assignments(user):
 	)
 
 
-def resolve_grader():
+def current_grader():
 	user = frappe.session.user
 	if user and user != "Guest":
 		if academic(user):
@@ -60,6 +60,11 @@ def resolve_grader():
 		grants = assignments(user)
 		if grants and len({r.profile for r in grants}) == 1:
 			return frappe._dict(kind="instructor", user=user, profile=grants[0].profile, grants=grants)
+
+
+def resolve_grader():
+	if grader := current_grader():
+		return grader
 	frappe.throw(_("You do not have permission to grade submissions."), frappe.PermissionError)
 
 
@@ -186,16 +191,3 @@ def course_permission(doc, user=None, ptype=None):
 			},
 		):
 			return False
-
-
-@frappe.whitelist(methods=["POST"])
-def save_role(user: str, role: str, value: int):
-	from lms.lms.api import save_role as native_save_role
-
-	if (
-		role != "LMS Student"
-		and frappe.session.user != "Administrator"
-		and "System Manager" not in frappe.get_roles()
-	):
-		frappe.throw(_("Ask an administrator to change staff roles."), frappe.PermissionError)
-	return native_save_role(user, role, value)

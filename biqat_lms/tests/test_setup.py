@@ -135,6 +135,9 @@ class TestBiqatLMSSetup(FrappeTestCase):
 		# installed app's value, so biqat_lms wins over lms and the stock default.
 		self.assertEqual(biqat_hooks.home_page, "menbere-tsehay")
 		self.assertEqual(frappe.get_hooks("home_page")[-1], "menbere-tsehay")
+		self.assertEqual(get_home_page_via_hooks(), frappe.conf.lms_path or "lms")
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
 		self.assertEqual(get_home_page_via_hooks(), "menbere-tsehay")
 
 	def test_statistics_endpoints_are_staff_only(self):

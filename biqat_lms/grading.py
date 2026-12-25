@@ -21,7 +21,7 @@ from frappe.desk.doctype.notification_log.notification_log import make_notificat
 from frappe.utils import cint, get_url, validate_email_address
 from lms.lms.utils import get_lms_route
 
-from biqat_lms.access import assert_review, resolve_grader, review_condition
+from biqat_lms.access import assert_review, current_grader, resolve_grader, review_condition
 
 ASSIGNMENT_SUBMISSION = "LMS Assignment Submission"
 QUIZ_RESULT = "LMS Quiz Result"
@@ -89,7 +89,9 @@ def _resolve_attribution(grader, course: str, attributed_to: str | None) -> str 
 @frappe.whitelist()
 def get_grading_context():
 	"""Describe the signed-in grader for the LMS grading panel."""
-	grader = resolve_grader()
+	grader = current_grader()
+	if not grader:
+		return None
 	context = {
 		"kind": grader.kind,
 		"profile": grader.profile,

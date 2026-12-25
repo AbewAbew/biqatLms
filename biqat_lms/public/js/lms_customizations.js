@@ -43,7 +43,7 @@ let brandingLogoUrl = null;
 let brandingFaviconUrl = null;
 let pendingCourseProfiles = [];
 let pendingBatchProfiles = [];
-// undefined = not yet resolved, null = this user cannot grade anything.
+// Reuse one request across sidebar updates. Each grade still requires server approval.
 let gradingContext;
 
 function installEthiopianTimezoneCompatibility() {
@@ -1342,14 +1342,10 @@ function gradingCall(method, args = {}) {
 	return apiCall(method, args, GRADING_API_BASE);
 }
 
-async function resolveGradingContext() {
-	if (gradingContext !== undefined) return gradingContext;
-	try {
-		gradingContext = await gradingCall("get_grading_context");
-	} catch {
-		// A learner or signed-out visitor simply has no grading queue.
-		gradingContext = null;
-	}
+function resolveGradingContext() {
+	const user = new URLSearchParams(document.cookie.split("; ").join("&")).get("user_id");
+	if (!user || user === "Guest") return null;
+	gradingContext ??= gradingCall("get_grading_context").catch(() => null);
 	return gradingContext;
 }
 
@@ -1898,7 +1894,7 @@ function renderExpertCourses(courses) {
 
 function getLmsBasePath() {
 	const match = window.location.pathname.match(/^(.*?)\/user\//);
-	return match ? match[1] : "/lms";
+	return match ? match[1] : "/" + (window.lms_path || "lms").replace(/^\/+|\/+$/g, "");
 }
 
 /**
@@ -2450,10 +2446,15 @@ function renderStudentHomeDashboard(dashboard, data, nativeHeading) {
 	nativeHeading?.classList.add("biqat-home-native-heading-hidden");
 }
 
+function workspaceKey(user) {
+	const login = window.biqat_login;
+	return "biqat.home." + user + "." + (login || "current");
+}
+
 function loadHomeDashboardData() {
 	if (homeDashboardPromise) return homeDashboardPromise;
 	const user = new URLSearchParams(document.cookie.split("; ").join("&")).get("user_id");
-	const workspace = localStorage.getItem("biqat.home." + user);
+	const workspace = sessionStorage.getItem(workspaceKey(user));
 	homeDashboardPromise = apiCall(
 		"get_home_dashboard",
 		{ workspace },

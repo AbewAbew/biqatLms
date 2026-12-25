@@ -5,3 +5,5 @@
 tags
 node_modules
 __pycache__
+/biqat_lms/public/frontend/
+/biqat-vue-*/

@@ -62,8 +62,10 @@ base_template = "templates/biqat_base.html"
 # Frappe OAuth sends website users to /me when no redirect was supplied.
 website_redirects = [{"source": "/me", "target": "/lms"}]
 
-# Public landing page. The learner dashboard remains available at /lms.
-# Role or Portal Settings home pages still take precedence for signed-in users.
+# Public visitors see the series. Signed-in members start on their LMS Home.
+get_website_user_home_page = "biqat_lms.navigation.website_home"
+on_session_creation = "biqat_lms.navigation.new_session"
+after_request = ["biqat_lms.navigation.login_destination"]
 home_page = "menbere-tsehay"
 
 # website user home page (by Role)
@@ -207,7 +209,9 @@ doc_events = {
 # Keep the stock payment integrations installed, but expose only the gateways
 # selected for the Biqat LMS administrator interface.
 override_whitelisted_methods = {
-	"lms.lms.api.save_role": "biqat_lms.access.save_role",
+	"lms.lms.api.save_role": "biqat_lms.members.save_role",
+	"lms.lms.api.get_members": "biqat_lms.members.get_members",
+	"lms.lms.utils.get_roles": "biqat_lms.members.get_roles",
 	"frappe.client.get_list": "biqat_lms.api.get_list",
 	# The LMS bundle targets a newer Frappe than the pinned one; without this the
 	# missing endpoint logs a traceback in the console on every page load.

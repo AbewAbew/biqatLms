@@ -1,0 +1,478 @@
+diff --git a/src/components/Layouts/MobileLayout.vue b/src/components/Layouts/MobileLayout.vue
+index 89cf403..5e29b4d 100644
+--- a/src/components/Layouts/MobileLayout.vue
++++ b/src/components/Layouts/MobileLayout.vue
+@@ -35,6 +35,7 @@
+ 			>
+ 				<button
+ 					v-for="tab in sidebarLinks"
++					:data-sidebar-tab="tab.label"
+ 					:key="tab.label"
+ 					:class="isVisible(tab) ? 'block' : 'hidden'"
+ 					class="flex flex-col items-center justify-center py-3 transition active:scale-95"
+diff --git a/src/components/Modals/NewMemberModal.vue b/src/components/Modals/NewMemberModal.vue
+index 7c47369..117eda4 100644
+--- a/src/components/Modals/NewMemberModal.vue
++++ b/src/components/Modals/NewMemberModal.vue
+@@ -43,28 +43,42 @@
+ 					<div class="text-p-sm-medium text-ink-gray-7">
+ 						{{ __('Roles') }}
+ 					</div>
+-					<div class="grid md:grid-cols-2 gap-x-6 gap-y-3">
++					<div class="grid md:grid-cols-2 gap-x-6 gap-y-3 text-ink-gray-8">
+ 						<BooleanSwitch
+ 							size="sm"
+ 							:label="__('Student')"
+-							v-model="roles.lms_student"
++							:disabled="!isEdit"
++							:model-value="!isEdit || roles.lms_student"
++							@update:model-value="roles.lms_student = Boolean($event)"
+ 						/>
+ 						<BooleanSwitch
+ 							size="sm"
+ 							:label="__('Course Creator')"
++							:disabled="!canManageStaff"
+ 							v-model="roles.course_creator"
+ 						/>
+ 						<BooleanSwitch
+ 							size="sm"
+ 							:label="__('Evaluator')"
++							:disabled="!canManageStaff"
+ 							v-model="roles.batch_evaluator"
+ 						/>
+ 						<BooleanSwitch
+ 							size="sm"
+ 							:label="__('Moderator')"
++							:disabled="!canManageStaff"
+ 							v-model="roles.moderator"
+ 						/>
++						<BooleanSwitch
++							v-if="canManageStaff"
++							size="sm"
++							:label="__('Finance Officer')"
++							v-model="roles.finance"
++						/>
+ 					</div>
++					<p class="text-p-sm text-ink-gray-6">
++						{{ __('New accounts start with Student access. Finance covers payments. Assign grading separately under Teaching assignments.') }}
++					</p>
+ 				</div>
+ 			</div>
+ 		</template>
+@@ -74,10 +88,13 @@
+ <script setup lang="ts">
+ import { call, Dialog, FormControl, toast } from 'frappe-ui'
+ import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
+-import { computed, reactive, ref, watch } from 'vue'
++import type { User } from '@/components/Settings/types'
++import { inject, computed, reactive, ref, watch } from 'vue'
+ import { cleanError } from '@/utils'
+ 
+ const show = defineModel<boolean>({ default: false })
++const user = inject<User | null>('$user', null)
++const canManageStaff = computed(() => user?.data?.is_system_manager || user?.data?.name === 'Administrator')
+ const submitting = ref(false)
+ 
+ const props = defineProps<{
+@@ -97,6 +114,7 @@ const ROLE_MAP: Record<string, string> = {
+ 	course_creator: 'Course Creator',
+ 	batch_evaluator: 'Batch Evaluator',
+ 	lms_student: 'LMS Student',
++	finance: 'Biqat Finance Officer',
+ }
+ 
+ const member = reactive({
+@@ -110,6 +128,7 @@ const roles = reactive({
+ 	course_creator: false,
+ 	batch_evaluator: false,
+ 	lms_student: false,
++	finance: false,
+ })
+ 
+ const initialRoles = reactive({ ...roles })
+@@ -122,6 +141,7 @@ const resetForm = () => {
+ }
+ 
+ const applyDefaultRoles = () => {
++	roles.finance = false
+ 	roles.moderator = props.defaultRoles?.includes('moderator') ?? false
+ 	roles.course_creator = props.defaultRoles?.includes('course_creator') ?? false
+ 	roles.batch_evaluator =
+@@ -152,7 +172,9 @@ const submit = (close?: () => void) => {
+ }
+ 
+ const assignRoles = async (userEmail: string) => {
+-	const selectedRoles = Object.entries(roles).filter(([_, checked]) => checked)
++	const selectedRoles = Object.entries(roles).filter(
++		([key, checked]) => checked && (key === 'lms_student' || canManageStaff.value)
++	)
+ 
+ 	for (const [key, _] of selectedRoles) {
+ 		await call('lms.lms.api.save_role', {
+diff --git a/src/components/Settings/Members.vue b/src/components/Settings/Members.vue
+index 45f1cfd..476c0f6 100644
+--- a/src/components/Settings/Members.vue
++++ b/src/components/Settings/Members.vue
+@@ -52,7 +52,7 @@
+ 								</span>
+ 							</div>
+ 						</ListCell>
+-						<ListCell class="gap-2" @click.stop>
++						<ListCell class="flex-wrap gap-2" @click.stop>
+ 							<span
+ 								v-for="role in badgeRoles(member.roles)"
+ 								:key="role"
+@@ -160,9 +160,10 @@ const start = ref(0)
+ const roleOptions = [
+ 	{ label: __('All'), value: 'All' },
+ 	{ label: __('Student'), value: 'LMS Student' },
+-	{ label: __('Instructor'), value: 'Course Creator' },
++	{ label: __('Course Creator'), value: 'Course Creator' },
+ 	{ label: __('Moderator'), value: 'Moderator' },
+ 	{ label: __('Evaluator'), value: 'Batch Evaluator' },
++	{ label: __('Finance Officer'), value: 'Biqat Finance Officer' },
+ ]
+ 
+ const displayedMembers = computed(() => memberList.value)
+@@ -237,9 +238,10 @@ const badgeRoles = (roles?: string[]) =>
+ const getRole = (role: string) => {
+ 	const map: Record<string, string> = {
+ 		'LMS Student': 'Student',
+-		'Course Creator': 'Instructor',
++		'Course Creator': 'Course Creator',
+ 		Moderator: 'Moderator',
+ 		'Batch Evaluator': 'Evaluator',
++		'Biqat Finance Officer': 'Finance Officer',
+ 	}
+ 	return map[role]
+ }
+diff --git a/src/components/Sidebar/AppSidebar.vue b/src/components/Sidebar/AppSidebar.vue
+index 7ed08cd..a50b6f2 100644
+--- a/src/components/Sidebar/AppSidebar.vue
++++ b/src/components/Sidebar/AppSidebar.vue
+@@ -9,7 +9,7 @@
+ 		>
+ 			<UserDropdown :isCollapsed="sidebarStore.isSidebarCollapsed" />
+ 			<div class="flex flex-col" v-if="sidebarSettings.data">
+-				<div v-for="link in sidebarLinks" class="mx-2 my-2.5">
++				<div v-for="link in sidebarLinks" :data-sidebar-group="link.label" class="mx-2 my-2.5">
+ 					<div
+ 						v-if="!link.hideLabel"
+ 						class="mb-2 mt-3 flex cursor-pointer gap-1.5 px-1 text-base-medium text-ink-gray-5 transition-all duration-300 ease-in-out"
+@@ -675,7 +675,8 @@ const redirectToWebsite = () => {
+ }
+ 
+ const isStudent = computed(() => {
+-	return userResource.data?.is_student
++	return userResource.data?.is_student &&
++		!userResource.data?.roles?.includes('Biqat Finance Officer')
+ })
+ 
+ const profileIsComplete = computed(() => {
+diff --git a/src/components/Sidebar/UserDropdown.vue b/src/components/Sidebar/UserDropdown.vue
+index af68ed8..19dc4e7 100644
+--- a/src/components/Sidebar/UserDropdown.vue
++++ b/src/components/Sidebar/UserDropdown.vue
+@@ -58,7 +58,7 @@
+ 		</Dropdown>
+ 	</div>
+ 	<SettingsModal
+-		v-if="userResource.data?.is_moderator"
++		v-if="userResource.data?.is_moderator || userResource.data?.is_system_manager"
+ 		v-model="showSettingsModal"
+ 	/>
+ </template>
+@@ -149,7 +149,7 @@ const userDropdownOptions = computed(() => {
+ 						settingsStore.isSettingsOpen = true
+ 					},
+ 					condition: () => {
+-						return userResource.data?.is_moderator
++						return userResource.data?.is_moderator || userResource.data?.is_system_manager
+ 					},
+ 				},
+ 				{
+diff --git a/src/main.js b/src/main.js
+index 698f49f..25062ad 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -1,6 +1,7 @@
+ import './index.css'
+ import { createApp, watch } from 'vue'
+ import router from './router'
++import { openSettings } from '@/utils'
+ import App from './App.vue'
+ import { createPinia } from 'pinia'
+ import dayjs from '@/utils/dayjs'
+@@ -36,3 +37,6 @@ watch(userResource, () => {
+ 
+ app.config.globalProperties.$user = userResource
+ app.config.globalProperties.$dialog = createDialog
++
++// Open the same Users panel from Biqat Home and the sidebar.
++window.biqatOpenUsers = () => openSettings('Users')
+diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
+index 679c91c..cd6e6d8 100644
+--- a/src/pages/Home/Home.vue
++++ b/src/pages/Home/Home.vue
+@@ -36,7 +36,7 @@
+ 			:evals="adminEvals"
+ 		/>
+ 		<StudentHome
+-			v-else-if="currentTab === 'student'"
++			v-else-if="!financeHome && currentTab === 'student'"
+ 			:myLiveClasses="myLiveClasses"
+ 		/>
+ 	</div>
+@@ -56,6 +56,10 @@ const evalCount = ref(0)
+ const currentTab = ref<'student' | 'instructor'>('student')
+ const showStreakModal = ref(false)
+ 
++// A Finance officer may have no Student role. Avoid loading the native
++// student panels for that account. Biqat's Learning tab loads its own summary.
++const financeHome = computed(() => user.data?.roles?.includes('Biqat Finance Officer') && !isAdmin.value)
++
+ const fetchEvalCount = () => {
+ 	call('frappe.client.get_count', {
+ 		doctype: 'LMS Certificate Request',
+@@ -88,6 +92,7 @@ const isHomeLoading = computed(() => {
+ })
+ 
+ onMounted(() => {
++	if (financeHome.value) return
+ 	if (isAdmin.value) {
+ 		currentTab.value = 'instructor'
+ 	} else {
+@@ -98,7 +103,7 @@ onMounted(() => {
+ 
+ const myLiveClasses = createResource({
+ 	url: 'lms.lms.api.get_my_live_classes',
+-	auto: !isAdmin.value ? true : false,
++	auto: !isAdmin.value && !financeHome.value,
+ })
+ 
+ const adminLiveClasses = createResource({
+@@ -113,7 +118,7 @@ const adminEvals = createResource({
+ 
+ const streakInfo = createResource({
+ 	url: 'lms.lms.api.get_streak_info',
+-	auto: true,
++	auto: !financeHome.value,
+ })
+ 
+ const subtitle = computed(() => {
+diff --git a/src/pages/Profile.vue b/src/pages/Profile.vue
+index f6bdbf9..487d772 100644
+--- a/src/pages/Profile.vue
++++ b/src/pages/Profile.vue
+@@ -261,7 +261,7 @@ const getTabButtons = () => {
+ 		{ label: __('About'), value: 'About' },
+ 		{ label: __('Certificates'), value: 'Certificates' },
+ 	]
+-	if ($user.data?.is_moderator) {
++	if ($user.data?.is_moderator || $user.data?.is_system_manager) {
+ 		buttons.push({ label: __('Roles'), value: 'Roles' })
+ 	}
+ 
+diff --git a/src/pages/ProfileRoles.vue b/src/pages/ProfileRoles.vue
+index 26380d7..8ed5e07 100644
+--- a/src/pages/ProfileRoles.vue
++++ b/src/pages/ProfileRoles.vue
+@@ -26,32 +26,46 @@
+ 				size="sm"
+ 				:label="__('Course Creator')"
+ 				:description="__('Build and manage courses, chapters, and lessons')"
++				:disabled="!canManageStaff"
+ 				v-model="course_creator"
+ 				@update:modelValue="saveRole('course_creator')"
+ 			/>
+ 			<BooleanSwitch
+ 				size="sm"
+ 				:label="__('Evaluator')"
+-				:description="__('Manage batches, review and grade submissions')"
++				:description="__('Manage evaluations. Assign grading separately.')"
++				:disabled="!canManageStaff"
+ 				v-model="batch_evaluator"
+ 				@update:modelValue="saveRole('batch_evaluator')"
+ 			/>
+ 			<BooleanSwitch
+ 				size="sm"
+ 				:label="__('Moderator')"
+-				:description="__('Oversee all users, content, and system settings')"
++				:description="__('Review courses and oversee grading across all groups')"
++				:disabled="!canManageStaff"
+ 				v-model="moderator"
+ 				@update:modelValue="saveRole('moderator')"
+ 			/>
++			<BooleanSwitch
++				v-if="canManageStaff"
++				size="sm"
++				:label="__('Finance Officer')"
++				:description="__('Review payments, check enrollments and reconcile receipts')"
++				v-model="finance"
++				@update:modelValue="saveRole('finance')"
++			/>
+ 		</div>
+ 	</div>
+ </template>
+ <script setup>
+ import { call, createResource, toast } from 'frappe-ui'
+ import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
+-import { ref, watch } from 'vue'
+-import { convertToTitleCase } from '@/utils'
++import { computed, inject, ref, watch } from 'vue'
++import { cleanError } from '@/utils'
+ 
++const user = inject('$user')
++const canManageStaff = computed(() => user?.data?.is_system_manager || user?.data?.name === 'Administrator')
++const finance = ref(false)
+ const moderator = ref(false)
+ const course_creator = ref(false)
+ const batch_evaluator = ref(false)
+@@ -65,6 +79,14 @@ const props = defineProps({
+ 	},
+ })
+ 
++const fields = { moderator, course_creator, batch_evaluator, lms_student, finance }
++const names = {
++	moderator: 'Moderator',
++	course_creator: 'Course Creator',
++	batch_evaluator: 'Batch Evaluator',
++	lms_student: 'LMS Student',
++	finance: 'Biqat Finance Officer',
++}
+ const roles = createResource({
+ 	url: 'lms.lms.utils.get_roles',
+ 	makeParams(values) {
+@@ -73,15 +95,7 @@ const roles = createResource({
+ 		}
+ 	},
+ 	onSuccess(data) {
+-		let roles = [
+-			'moderator',
+-			'course_creator',
+-			'batch_evaluator',
+-			'lms_student',
+-		]
+-		for (let role of roles) {
+-			if (data[role]) eval(role).value = true
+-		}
++		for (const key in fields) fields[key].value = Boolean(data[key])
+ 	},
+ })
+ 
+@@ -96,17 +110,16 @@ watch(
+ )
+ 
+ const saveRole = async (role) => {
+-	const roleName =
+-		role == 'lms_student'
+-			? 'LMS Student'
+-			: convertToTitleCase(role.split('_').join(' '))
+-	const value = eval(role).value
+-
+-	await call('lms.lms.api.save_role', {
+-		user: props.profile.data?.name,
+-		role: roleName,
+-		value: value,
+-	})
+-	toast.success(__('Role updated successfully'))
++	try {
++		await call('lms.lms.api.save_role', {
++			user: props.profile.data?.name,
++			role: names[role],
++			value: Number(fields[role].value),
++		})
++		toast.success(__('Role updated successfully'))
++	} catch (error) {
++		fields[role].value = !fields[role].value
++		toast.error(cleanError(error.messages?.[0] || __('Unable to update role')))
++	}
+ }
+ </script>
+diff --git a/src/tests/NewMemberModal.test.ts b/src/tests/NewMemberModal.test.ts
+index 3d27dd7..45820c2 100644
+--- a/src/tests/NewMemberModal.test.ts
++++ b/src/tests/NewMemberModal.test.ts
+@@ -84,7 +84,10 @@ vi.stubGlobal('__', (s: string) => s)
+ const mountModal = (props: Record<string, unknown> = {}) =>
+ 	mount(NewMemberModal, {
+ 		props: { modelValue: false, ...props },
+-		global: { mocks: { __: (s: string) => s } },
++		global: {
++			mocks: { __: (s: string) => s },
++			provide: { $user: { data: { is_system_manager: true } } },
++		},
+ 	})
+ 
+ // Open by transitioning modelValue false -> true so the component's
+@@ -163,17 +166,17 @@ describe('NewMemberModal — add mode', () => {
+ 		expect(closeMock).toHaveBeenCalled()
+ 	})
+ 
+-	it('assigns multiple selected roles with value 1', async () => {
++	it('shows Student by default and assigns the chosen staff role', async () => {
+ 		const w = mountModal()
+ 		await open(w)
+ 		callMock.mockResolvedValueOnce({ name: 'x@y.com' })
+ 		await w.get('[data-testid="field-Email"]').setValue('x@y.com')
+ 		await w.get('[data-testid="role-Moderator"]').trigger('click')
+-		await w.get('[data-testid="role-Student"]').trigger('click')
++		expect(w.get('[data-testid="role-Student"]').attributes('data-checked')).toBe('true')
+ 		await clickAction(w, 'Add')
+ 		const roles = saveRoleCalls().map((c) => c[1].role)
+ 		expect(roles).toContain('Moderator')
+-		expect(roles).toContain('LMS Student')
++		expect(roles).not.toContain('LMS Student') // Added by the User insert hook
+ 		expect(saveRoleCalls().every((c) => c[1].value === 1)).toBe(true)
+ 	})
+ 
+@@ -375,3 +378,22 @@ describe('NewMemberModal — adversarial / state isolation', () => {
+ 		expect(saveRoleCalls()).toHaveLength(1)
+ 	})
+ })
++
++it('assigns Finance on create and revokes an existing Desk grant on edit', async () => {
++	const w = mountModal()
++	await open(w)
++	callMock.mockResolvedValueOnce({ name: 'finance@example.org' })
++	await w.get('[data-testid="field-Email"]').setValue('finance@example.org')
++	await w.get('[data-testid="role-Finance Officer"]').trigger('click')
++	await clickAction(w, 'Add')
++	expect(saveRoleCalls()[0][1]).toEqual({
++		user: 'finance@example.org', role: 'Biqat Finance Officer', value: 1,
++	})
++	const edit = mountModal({ editMember: editMember(['Biqat Finance Officer']) })
++	await open(edit)
++	const toggle = edit.get('[data-testid="role-Finance Officer"]')
++	expect(toggle.attributes('data-checked')).toBe('true')
++	await toggle.trigger('click')
++	await clickAction(edit, 'Save')
++	expect(saveRoleCalls()[1][1]).toMatchObject({ role: 'Biqat Finance Officer', value: 0 })
++})
+diff --git a/vite.config.js b/vite.config.js
+index 2fe748d..3804a3f 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -18,7 +18,10 @@ export default defineConfig(async ({ mode }) => {
+ 				lucideIcons: true,
+ 				jinjaBootData: true,
+ 				buildConfig: {
+-					indexHtmlPath: '../lms/www/_lms.html',
++					outDir: 'dist',
++					indexHtmlPath: 'entry.html',
++					baseUrl: '/assets/biqat_lms/frontend/',
++					sourcemap: false,
+ 				},
+ 			}),
+ 			vue(),
+@@ -30,8 +33,8 @@ export default defineConfig(async ({ mode }) => {
+ 				workbox: {
+ 					cleanupOutdatedCaches: true,
+ 					maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+-					globDirectory: '/assets/lms/frontend',
+-					globPatterns: ['**/*.{js,ts,css,html,svg}'],
++					globDirectory: 'dist',
++					globPatterns: ['assets/index-*.{js,css}'],
+ 					runtimeCaching: [
+ 						{
+ 							urlPattern: ({ request }) =>

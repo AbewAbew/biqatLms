@@ -35,7 +35,7 @@ No. Ask which individual address they will use. Prefer an institution-managed ad
 | Assisted instructor who grades | Yes | Use their normal login. Link the account to an enabled profile and a course through Biqat Teaching Assignment. No broad staff role is needed for the Biqat grading panel. |
 | Independent instructor | Yes | Identify the courses they own. For trusted authors use Course Creator and the native course instructor list in Desk. Give separate grading assignments as needed. |
 | Moderator | Yes | Use a named account. Administrator approves the appointment and grants the existing Moderator role only to a trusted coordinator. |
-| Finance officer | Yes | In Desk → User, assign Biqat Finance Officer. This provides payment review and reconciliation. Keep the institution’s cash register for manual receipts. |
+| Finance officer | Yes | In LMS Settings → Users, select Finance Officer. Desk displays it as Biqat Finance Officer. This provides payment review and reconciliation. Keep the institution’s cash register for manual receipts. |
 | Administrator | Yes | Keep full oversight of the entire platform. Use named accounts for routine work and safeguard the built-in Administrator account for full control and recovery. Never share it. |
 
 ### Two ways to start
@@ -58,7 +58,22 @@ No. Ask which individual address they will use. Prefer an institution-managed ad
 
 > Please sign in to Biqat with the email we confirmed together. Choose Google if that address is connected to Google. You may see the student page on your first visit. Once we confirm your account, we will connect your teaching assignment. Please let us know whether you see Grading and the expected course. We do not need your password.
 
-**Changing roles today.** Use Administrator → Manage users in Home, or Desk → User → the named person → Roles. Select the approved role and save. The standard LMS profile switches include Student, Course Creator, Evaluator (Batch Evaluator) and Moderator. Staff switches require administrator rights in this release. Finance is assigned in Desk. A lecturer who only marks work does not need any of these staff switches.
+### Manage roles in LMS Settings
+
+1. As Administrator or System Manager on desktop, choose **Home → Administration → Manage users** or **Settings → Users**. Search by email before adding anyone.
+2. For an existing member choose **⋯ → Edit member**. For a new member choose **New** and enter the approved email and name. The LMS automatically adds Student to new accounts. A staff member can also learn using the same account.
+3. Choose the approved switches and select **Save** or **Add**. Staff changes require administrative authority. A moderator can manage Student access but cannot promote a user to staff. For accounts controlled by a Frappe Role Profile, use Desk to update that profile.
+4. Verify the role badge or use the role filter, then ask the person to sign out and back in. You can also review a person's roles from the Roles tab on their LMS profile. Desk and LMS use the same account. A second registration is unnecessary.
+
+| LMS switch | Frappe role in Desk | Default Home when this is the only staff role |
+|---|---|---|
+| Student | LMS Student | Learning |
+| Course Creator | Course Creator | Teaching |
+| Evaluator | Batch Evaluator | Teaching |
+| Moderator | Moderator | Academic |
+| Finance Officer | Biqat Finance Officer | Finance |
+
+**Teaching assignments** grant marking access to a particular course or group. They stay separate from the five switches. The built-in Administrator account and System Manager privileges remain outside the LMS role picker.
 
 ## Onboard an instructor today
 
@@ -136,7 +151,7 @@ The grading panel brings pending assignments and open-ended answers together, ol
 
 ## Home screens
 
-Open **Home** at the configured LMS path (normally `/lms`). Google and password sign-in keep Frappe's existing redirects and direct links. Set the default application to LMS in System Settings where appropriate and check individual user defaults if a user lands in Desk. The buttons at the top of Home switch views without changing accounts.
+Open **Home** at the configured LMS path (normally `/lms`). Ordinary password and Google sign-ins default to LMS Home. A direct course or lesson link can still return to that material. Guests see the public series page at the root. Signed-in visitors to the series page return to LMS Home. The buttons at the top of Home switch views without changing accounts.
 
 | Workspace | Who sees it | Main actions |
 |---|---|---|
@@ -146,15 +161,15 @@ Open **Home** at the configured LMS path (normally `/lms`). Google and password 
 | Finance | Biqat Finance Officer and administrators | View received or pending LMS payments, spot missing enrollments and mark independently checked payments reconciled. |
 | Learning | Signed-in users | Personal progress, courses, certificates and feedback. |
 
-**More than one job.** On first use the first available workspace in the table opens. The last selected view is remembered per user in that browser. Home rechecks permissions and falls back to the first allowed view if access changes. An instructor can choose Learning to study and Teaching to mark. The Grading panel excludes their own submissions. Finance officers cannot reconcile their own payments.
+**More than one job.** Each fresh login starts at the first available workspace in the table, from Administration down to Learning. A manual choice is remembered in the current tab during that login. For example, someone with both Moderator and Finance Officer starts in Academic and can choose Finance. Home rechecks permissions and falls back to the first allowed view if access changes. An instructor can choose Learning to study and Teaching to mark. The Grading panel excludes their own submissions. Finance officers cannot reconcile their own payments.
 
-Switching views changes Home, not the account's permissions or the global LMS sidebar. Native pages and any additional roles still apply. Administrator retains full platform access. Workspace switching does not impersonate another person.
+Finance hides course and assessment links while reviewing payments. Switch to Learning to see course navigation again. Changing views leaves the account’s permissions intact. Native pages and any additional roles still apply. Administrator retains full platform access. Workspace switching does not impersonate another person.
 
 ## Finance and enrollment
 
 **Keep Finance separate even when Chapa is connected.** An automated payment can settle an ordinary purchase. A person must still reconcile deposits, investigate duplicate charges, handle sponsored groups and resolve missing enrollments. Administrator retains oversight.
 
-**Today.** An administrator assigns **Biqat Finance Officer** using Desk → User → Roles. Sign in and open Home → Finance. Filter by Received or Pending. Match the reference, learner, amount and currency against the actual settlement. Select **Mark reconciled** only after an independent check. This records the officer and time on a received payment, once. It does not collect cash, issue a refund, mark an unpaid item paid or create an enrollment. A missing enrollment is a prompt to investigate. Payments for certificates have no seat indicator.
+**Today.** An administrator enables **Finance Officer** in LMS Settings → Users, or **Biqat Finance Officer** in Desk → User → Roles. Existing Desk grants appear in LMS automatically. Sign in with that account and open Home → Finance. Filter by Received or Pending. Match the reference, learner, amount and currency against the actual settlement. Select **Mark reconciled** only after an independent check. This records the officer and time on a received payment, once. It does not collect cash, issue a refund, mark an unpaid item paid or create an enrollment. A missing enrollment is a prompt to investigate. Payments for certificates have no seat indicator.
 
 Chapa is still a placeholder. Existing batch enrollment rules allow some privileged roles to bypass payment checks. A seat on a roster is not proof of payment. Give finance staff the dedicated role without Moderator or course roles.
 
@@ -196,6 +211,8 @@ Use fictional records and separate test accounts. Verify both the visible menus 
 | Independent instructor edits a draft | Can submit it for review. Moderator controls publication. |
 | A learner becomes an instructor | Existing enrollment and progress remain. Both permitted workspaces are available. |
 | A moderator reviews a paid intake | Can see admission status without bank details or authority to refund. |
+| Existing Desk finance user opens LMS after signing in | Finance opens with payment filters. Learning remains available. |
+| Administrator turns off Finance Officer in LMS | Desk reflects the removal. After signing in again, a student-only user sees Learning and cannot access finance records. |
 | Finance officer opens a grading link | Access denied. An approved payment can still be matched to enrollment. |
 | Administrator opens each area | Full institutional visibility and a record of sensitive changes. |
 | Instructor assignment ends | Teaching access is removed. Existing grades and personal learning history remain. |
@@ -220,6 +237,8 @@ Use fictional records and separate test accounts. Verify both the visible menus 
 - [Grading access, course filtering, results and notifications](../biqat_lms/grading.py)
 - [Instructor management and batch manager checks](../biqat_lms/api.py)
 - [Access rules and pre-upgrade inventory](../biqat_lms/access.py)
+- [LMS and Desk membership](../biqat_lms/members.py)
+- [Login defaults](../biqat_lms/navigation.py)
 - [Workspace actions and finance checks](../biqat_lms/workspaces.py)
 - [Learner dashboard](../biqat_lms/home_dashboard.py)
 - [Payment defaults](../biqat_lms/setup/payment_defaults.py)
