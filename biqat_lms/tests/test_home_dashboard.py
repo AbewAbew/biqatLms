@@ -9,7 +9,10 @@ from biqat_lms.home_dashboard import get_home_dashboard
 class TestHomeDashboard(FrappeTestCase):
 	def test_administrator_can_view_every_workspace(self):
 		frappe.set_user("Administrator")
-		options = get_home_dashboard()["options"]
+		dashboard = get_home_dashboard()
+		self.assertNotIn("assignments", dashboard)
+		self.assertTrue({"users", "courses", "payments"} <= dashboard.keys())
+		options = dashboard["options"]
 		self.assertEqual(options, ["Administration", "Academic", "Teaching", "Finance"])
 		for option in options:
 			self.assertEqual(get_home_dashboard(option)["workspace"], option)

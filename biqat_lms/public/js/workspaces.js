@@ -113,14 +113,12 @@
 				metrics(area, {
 					"Active accounts": data.users,
 					Courses: data.courses,
-					"Teaching assignments": data.assignments,
 					Payments: data.payments,
 				});
 				actions.append(
 					window.biqatOpenUsers && !window.matchMedia("(max-width: 639px)").matches
 						? button("Manage users", window.biqatOpenUsers)
 						: href("Manage users", "/app/user"),
-					href("Teaching assignments", "/app/biqat-teaching-assignment"),
 					button("Instructor profiles", openInstructorManager),
 					href("Settings", "/app/lms-settings"),
 					href("Statistics", base + "/statistics"),

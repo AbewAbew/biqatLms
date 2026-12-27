@@ -199,7 +199,6 @@ def get_workspace(name, user):
 		return {
 			"users": frappe.db.count("User", {"enabled": 1, "name": ["not in", ["Administrator", "Guest"]]}),
 			"courses": frappe.db.count("LMS Course"),
-			"assignments": frappe.db.count("Biqat Teaching Assignment", {"enabled": 1}),
 			"payments": frappe.db.count("LMS Payment"),
 		}
 	frappe.throw(_("Unknown workspace."))
