@@ -54,3 +54,11 @@ Open Finance to see the recorded payments. Search by student, email, payment ID 
 - **Enrollment issues** counts received course or batch payments where the student has no matching enrollment. Certificate purchases are excluded. Investigate these rows with an administrator.
 
 Open a row to see its references, source and reconciliation details. The LMS stores one reconciliation check with the reviewer and time. A missing payment method appears as **Not recorded**. After matching a received payment to the settlement record, tick the confirmation and choose **Mark reconciled**. This does not enroll the student or alter the payment status. You cannot reconcile your own payment.
+
+## Moderator dashboard
+
+Academic shows courses awaiting approval, published courses, pending grading and active batches. A batch is active when it is published and today falls between its start and end dates, including both dates.
+
+Open **View course** to review the material. Return to Academic to choose **Approve and publish** or **Return to instructor**. Publishing requires confirmation. Returning a draft immediately marks it as Changes requested.
+
+**Grading oversight** lists the oldest work first. A written quiz attempt counts once while any written answer remains unmarked. Each row groups a course and its submission batch, where available. Follow up with the instructors listed or ask an administrator to assign a grader for unassigned work. The Moderator role alone gives no permission to grade.

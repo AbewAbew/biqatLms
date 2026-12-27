@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import ListView from '../../node_modules/frappe-ui/src/components/ListView/ListView.vue'
 import Graders from '@/pages/Courses/CourseGraders.vue'
 import Home from '@/pages/Home/Home.vue'
 import Detail from '@/pages/Courses/CourseDetail.vue'
@@ -34,6 +35,8 @@ vi.mock('@/pages/Courses/CourseDashboard.vue', () => ({ default: {} }))
 vi.mock('@/pages/Courses/CourseOverview.vue', () => ({ default: {} }))
 vi.mock('@/pages/Courses/CourseForm.vue', () => ({ default: {} }))
 vi.mock('frappe-ui', () => ({
+	get ListView() { return ListView },
+	Dialog: { props: ['open'], template: '<aside v-if="open"><slot/><slot name="actions"/></aside>' },
 	createResource: ({ url }: {url: string}) => ({
 		data: url.endsWith('get_course_details')
 			? { name: 'legacy-draft', published: 0, instructors: [{ name: 'teacher' }] }
@@ -118,5 +121,34 @@ it('shows student cards with only permitted teaching actions and clears them on 
 	window.dispatchEvent(new CustomEvent('biqat-teaching-courses', { detail: null }))
 	await flushPromises()
 	expect(target.textContent).toBe('')
+	home.unmount()
+})
+
+it('shows academic summaries and asks before publication without offering grading', async () => {
+	const home = mount(Home, { global: options() })
+	const target = document.createElement('div')
+	const review = vi.fn()
+	const course = { name: 'tax', title: 'Tax law' }
+	const data = {
+		options: ['Academic'], published_courses: 12, batches: 1, pending: 2,
+		reviews: [course],
+		outstanding: [{ title: 'Arbitration', teachers: ['Teacher One'], count: 2, oldest: '2026-12-22 12:00:00' }],
+	}
+	window.dispatchEvent(new CustomEvent('biqat-academic', { detail: { target, data, review } }))
+	await flushPromises()
+	expect(target.textContent).toContain('Teacher One')
+	expect(target.textContent).toContain('22 Dec 2026')
+	const buttons = () => Array.from(target.querySelectorAll('button'))
+	const click = (label: string) => buttons().find(b => b.textContent === label)!.click()
+	expect(buttons().some(b => b.textContent === 'Grading')).toBe(false)
+	click('Approve and publish')
+	await flushPromises()
+	expect(review).not.toHaveBeenCalled()
+	click('Publish')
+	await flushPromises()
+	expect(review).toHaveBeenCalledWith(course, 'publish')
+	click('Return to instructor')
+	await flushPromises()
+	expect(review).toHaveBeenCalledWith(course, 'return')
 	home.unmount()
 })

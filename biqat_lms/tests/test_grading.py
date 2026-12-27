@@ -495,6 +495,24 @@ class TestBiqatGrading(FrappeTestCase):
 		).insert()
 		return batch.name
 
+	def test_academic_dashboard_tracks_active_batches_and_pending_work(self):
+		group = self._add_group()
+		frappe.db.set_value("LMS Batch", group, "published", 1)
+		submission = self._create_assignment_submission()
+		self._create_open_ended_quiz_submission()
+		frappe.get_doc("User", self.outsider_email).add_roles("Moderator")
+		frappe.set_user(self.outsider_email)
+		report = get_home_dashboard("Academic")
+		self.assertGreaterEqual(report["published_courses"], 2)
+		row = next(r for r in report["outstanding"] if r["course"] == self.course.name)
+		self.assertEqual(row["count"], 2)
+		self.assertEqual(row["teachers"], ["Grading"])
+		self.assertEqual(str(row["oldest"]), str(submission.creation))
+		self.assertRaises(frappe.PermissionError, list_gradings)
+		frappe.set_user("Administrator")
+		frappe.db.set_value("LMS Batch", group, "start_date", frappe.utils.add_days(frappe.utils.today(), 1))
+		self.assertEqual(get_home_dashboard("Academic")["batches"], report["batches"] - 1)
+
 	def test_batch_boundaries_on_both_submission_types(self):
 		legacy = self._create_assignment_submission()
 		first = self._add_group()

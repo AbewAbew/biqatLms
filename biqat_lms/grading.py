@@ -162,20 +162,30 @@ def pending_count(grader):
 	if courses is not None and not courses:
 		return {"count": 0, "by_course": {}}
 
-	condition = review_condition(grader, "s")
-	rows = frappe.db.sql(f"""
-		SELECT s.course, COUNT(*) FROM `tabLMS Assignment Submission` s
-		WHERE {condition} AND s.status = %s GROUP BY s.course
-		UNION ALL
-		SELECT s.course, COUNT(DISTINCT s.name) FROM `tabLMS Quiz Submission` s
-		JOIN `tabLMS Quiz Result` r ON r.parent=s.name AND r.parenttype=%s AND r.parentfield='result'
-		JOIN `tabLMS Question` q ON q.name=r.question_name
-		WHERE {condition} AND q.type=%s AND IFNULL(r.biqat_graded,0)=0 GROUP BY s.course
-	""", (UNGRADED, QUIZ_SUBMISSION, OPEN_ENDED))
 	by_course = {}
-	for course, count in rows:
-		by_course[course] = by_course.get(course, 0) + count
+	for row in pending_groups(grader):
+		by_course[row.course] = by_course.get(row.course, 0) + int(row.items_pending)
 	return {"count": sum(by_course.values()), "by_course": by_course}
+
+
+def pending_groups(grader):
+	"""Count a partially reviewed quiz once, using its original submission time."""
+	condition = review_condition(grader, "s")
+	return frappe.db.sql(f"""
+		SELECT course, batch, SUM(quantity) AS items_pending, MIN(submitted) AS oldest
+		FROM (
+			SELECT s.course, IFNULL(s.biqat_batch, '') AS batch, COUNT(*) AS quantity,
+				MIN(s.creation) AS submitted FROM `tabLMS Assignment Submission` s
+			WHERE {condition} AND s.status = %s GROUP BY s.course, s.biqat_batch
+			UNION ALL
+			SELECT s.course, IFNULL(s.biqat_batch, ''), COUNT(DISTINCT s.name), MIN(s.creation)
+			FROM `tabLMS Quiz Submission` s
+			JOIN `tabLMS Quiz Result` r ON r.parent=s.name AND r.parenttype=%s AND r.parentfield='result'
+			JOIN `tabLMS Question` q ON q.name=r.question_name
+			WHERE {condition} AND q.type=%s AND IFNULL(r.biqat_graded,0)=0
+			GROUP BY s.course, s.biqat_batch
+		) pending GROUP BY course, batch ORDER BY oldest, course, batch
+	""", (UNGRADED, QUIZ_SUBMISSION, OPEN_ENDED), as_dict=True)
 
 
 @frappe.whitelist()

@@ -60,9 +60,9 @@
 	function render(dashboard, data, heading) {
 		const base = getLmsBasePath(),
 			current = data.workspace;
-		const course = (c) => href("Review course", base + "/courses/" + encodeURIComponent(c.name));
 		const key = workspaceKey(data.user);
 		const parent = dashboard.parentElement;
+		let academic = null;
 		let cards = null;
 		let finance = null;
 		let request = 0;
@@ -78,8 +78,7 @@
 			sessionStorage.setItem(key, next.workspace);
 			render(dashboard, next, heading);
 		}
-		const review = (c, action) => async () => {
-			if (action === "publish" && !confirm("Publish " + c.title + " for learners?")) return;
+		const review = async (c, action) => {
 			await call("review_course", { course: c.name, action });
 			await switchTo(current);
 		};
@@ -128,32 +127,9 @@
 				);
 			}
 			if (current === "Academic") {
-				metrics(area, {
-					"Awaiting review": data.reviews.length,
-					"Grading items": data.pending,
-					"Published batches": data.batches,
-				});
-				actions.append(
-					...(data.options.includes("Administration") ? [href("Grading", base + "/grading")] : []),
-					href("Courses", base + "/courses"),
-					href("Batches", base + "/batches"),
-				);
-				area.append(el("h2", "Course reviews"));
-				if (!data.reviews.length) area.append(el("p", "No courses awaiting publication."));
-				for (const c of data.reviews)
-					row(
-						area,
-						c.title,
-						"Under review",
-						course(c),
-						button("Return to author", review(c, "return")),
-						button("Approve and publish", review(c, "publish"), true),
-					);
-			}
-			if (current === "Academic" && data.outstanding.length) {
-				area.append(el("h2", "Awaiting grading"));
-				for (const item of data.outstanding)
-					row(area, item.title, item.teachers.join(", ") || "No assigned grader", el("strong", String(item.count)));
+				const target = el("div");
+				area.append(target);
+				academic = { target, data, review };
 			}
 			if (current === "Teaching") {
 				if (data.pending != null)
@@ -164,7 +140,7 @@
 				if (data.courses.length) {
 					const target = el("div");
 					area.append(target);
-					cards = { target, courses: data.courses, review: (course) => review(course, "submit")() };
+					cards = { target, courses: data.courses, review: (course) => review(course, "submit") };
 				}
 				if (data.classes.length) area.append(el("h2", "Upcoming classes"));
 				for (const c of data.classes)
@@ -184,6 +160,7 @@
 		if (actions.childElementCount) area.insertBefore(actions, area.querySelector("h2"));
 		dashboard.prepend(bar);
 		dashboard.append(area);
+		window.dispatchEvent(new CustomEvent("biqat-academic", { detail: academic }));
 		window.dispatchEvent(new CustomEvent("biqat-finance", { detail: finance }));
 		window.dispatchEvent(new CustomEvent("biqat-teaching-courses", { detail: cards }));
 		parent.classList.toggle(

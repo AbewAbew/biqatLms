@@ -500,7 +500,7 @@ diff --git a/src/pages/Courses/NewCourseModal.vue b/src/pages/Courses/NewCourseM
 diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
 --- a/src/pages/Home/Home.vue
 +++ b/src/pages/Home/Home.vue
-@@ -36,25 +36,84 @@
+@@ -36,25 +36,96 @@
  			:evals="adminEvals"
  		/>
  		<StudentHome
@@ -509,6 +509,9 @@ diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
  			:myLiveClasses="myLiveClasses"
  		/>
  	</div>
++	<Teleport v-if="academic" :to="academic.target">
++		<AcademicDashboard :data="academic.data" :review="academic.review" />
++	</Teleport>
 +	<Teleport v-if="finance" :to="finance.target">
 +		<FinancePayments :initial="finance.data" />
 +	</Teleport>
@@ -532,6 +535,15 @@ diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
 +import TeachingCourses from '@/pages/Home/TeachingCourses.vue'
 +
 +import FinancePayments from '@/pages/Home/FinancePayments.vue'
++
++import AcademicDashboard from '@/pages/Home/AcademicDashboard.vue'
++
++const academic = shallowRef<{ target: HTMLElement, data: Record<string, unknown>, review: Function } | null>(null)
++function showAcademic(event: Event) {
++	academic.value = (event as CustomEvent).detail
++}
++onMounted(() => window.addEventListener('biqat-academic', showAcademic))
++onBeforeUnmount(() => window.removeEventListener('biqat-academic', showAcademic))
 +
 +const finance = shallowRef<{ target: HTMLElement, data: Record<string, unknown> } | null>(null)
 +function showFinance(event: Event) {
@@ -587,7 +599,7 @@ diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
  
  const fetchEvalCount = () => {
  	call('frappe.client.get_count', {
-@@ -88,6 +147,7 @@
+@@ -88,6 +159,7 @@
  })
  
  onMounted(() => {
@@ -595,7 +607,7 @@ diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
  	if (isAdmin.value) {
  		currentTab.value = 'instructor'
  	} else {
-@@ -98,7 +158,7 @@
+@@ -98,7 +170,7 @@
  
  const myLiveClasses = createResource({
  	url: 'lms.lms.api.get_my_live_classes',
@@ -604,7 +616,7 @@ diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
  })
  
  const adminLiveClasses = createResource({
-@@ -113,7 +173,7 @@
+@@ -113,7 +185,7 @@
  
  const streakInfo = createResource({
  	url: 'lms.lms.api.get_streak_info',

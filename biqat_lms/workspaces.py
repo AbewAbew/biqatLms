@@ -6,7 +6,7 @@ from frappe.utils import cint, now_datetime
 from biqat_lms.teaching import editor
 
 from biqat_lms.access import FINANCE, academic, administrator, assignments
-from biqat_lms.grading import get_pending_count, pending_count
+from biqat_lms.grading import get_pending_count, pending_groups
 
 
 def workspace_options(user):
@@ -107,6 +107,43 @@ def teaching(user):
 	}
 
 
+def grading_oversight(user):
+	"""Match the original submission group to active graders without exposing student work."""
+	groups = pending_groups(frappe._dict(kind="staff", user=user))
+	if not groups:
+		return []
+	courses = {r.course for r in groups if r.course}
+	titles = dict(frappe.get_all("LMS Course", filters={"name": ["in", list(courses)]},
+		fields=["name", "title"], as_list=True)) if courses else {}
+	batches = {r.batch for r in groups if r.batch}
+	batch_titles = dict(frappe.get_all("LMS Batch", filters={"name": ["in", list(batches)]},
+		fields=["name", "title"], as_list=True)) if batches else {}
+	teachers = {}
+	for grant in frappe.db.sql("""
+		SELECT a.course, a.batch, u.full_name, a.teacher
+		FROM `tabBiqat Teaching Assignment` a
+		JOIN `tabUser` u ON u.name=a.teacher AND u.enabled=1
+		JOIN `tabBiqat Instructor Profile` p ON p.name=a.profile AND p.enabled=1
+		WHERE a.enabled=1 AND (IFNULL(a.batch,'')='' OR EXISTS (
+			SELECT 1 FROM `tabBatch Course` bc WHERE bc.parent=a.batch
+			AND bc.parenttype='LMS Batch' AND bc.course=a.course))
+		ORDER BY u.full_name, a.teacher""", as_dict=True):
+		teachers.setdefault((grant.course, grant.batch or ""), []).append(grant.full_name or grant.teacher)
+	return [
+		{
+			"course": r.course,
+			"title": titles.get(r.course) or r.course or _("Unlinked submission"),
+			"batch": batch_titles.get(r.batch, r.batch),
+			"count": int(r.items_pending),
+			"oldest": r.oldest,
+			"teachers": teachers.get((r.course, ""), []) + (
+				teachers.get((r.course, r.batch), []) if r.batch else []
+			),
+		}
+		for r in groups
+	]
+
+
 def get_workspace(name, user):
 	if name == "Teaching":
 		return teaching(user)
@@ -120,16 +157,15 @@ def get_workspace(name, user):
 				ORDER BY label""", as_dict=True),
 		}
 	if name == "Academic":
-		counts = pending_count(frappe._dict(kind="staff", user=user))
+		today = frappe.utils.today()
+		outstanding = grading_oversight(user)
 		return {
-			"pending": counts["count"],
-			"outstanding": [
-				{"course": course, "title": frappe.db.get_value("LMS Course", course, "title"),
-				 "count": count, "teachers": frappe.get_all("Biqat Teaching Assignment",
-				 filters={"enabled": 1, "course": course}, pluck="teacher")}
-				for course, count in counts["by_course"].items()
-			],
-			"batches": frappe.db.count("LMS Batch", {"published": 1}),
+			"pending": sum(row["count"] for row in outstanding),
+			"outstanding": outstanding,
+			"published_courses": frappe.db.count("LMS Course", {"published": 1}),
+			"batches": frappe.db.count("LMS Batch", {
+				"published": 1, "start_date": ["<=", today], "end_date": [">=", today],
+			}),
 			"reviews": frappe.get_all(
 				"LMS Course",
 				filters={"published": 0, "status": "Under Review"},
