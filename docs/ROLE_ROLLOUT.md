@@ -59,6 +59,8 @@ Open a row to see its references, source and reconciliation details. The LMS sto
 
 Academic shows courses awaiting approval, published courses, pending grading and active batches. A batch is active when it is published and today falls between its start and end dates, including both dates.
 
+Each review shows the course instructor names and latest submission date. The date changes on resubmission and stays the same during ordinary edits. Reviews already pending before this update show **Submission date unavailable**. They can still be approved or returned.
+
 Open **View course** to review the material. Return to Academic to choose **Approve and publish** or **Return to instructor**. Publishing requires confirmation. Returning a draft immediately marks it as Changes requested.
 
 **Grading oversight** lists the oldest work first. A written quiz attempt counts once while any written answer remains unmarked. Each row groups a course and its submission batch, where available. Follow up with the instructors listed or ask an administrator to assign a grader for unassigned work. The Moderator role alone gives no permission to grade.

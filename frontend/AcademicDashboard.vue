@@ -38,7 +38,18 @@
 					:key="course.name"
 					class="flex flex-wrap items-center justify-between gap-3 p-4"
 				>
-					<strong class="min-w-0 break-words font-medium">{{ course.title }}</strong>
+					<div class="min-w-0 space-y-1 break-words">
+						<div class="font-medium">{{ course.title }}</div>
+						<div class="flex flex-wrap gap-x-2 gap-y-1 text-sm text-ink-gray-6">
+							<span>{{ course.instructors?.join(', ') || __('No instructor assigned') }}</span>
+							<span aria-hidden="true">·</span>
+							<span v-if="course.submitted_at">
+								{{ __('Submitted') }}
+								<time :datetime="course.submitted_at.slice(0, 10)">{{ displayDate(course.submitted_at) }}</time>
+							</span>
+							<span v-else>{{ __('Submission date unavailable') }}</span>
+						</div>
+					</div>
 					<div class="flex flex-wrap gap-2">
 						<Button
 							variant="outline"
@@ -139,16 +150,15 @@ const columns = [
 	{ key: 'count', label: __('Pending'), width: '95px' },
 	{ key: 'oldest', label: __('Oldest submission'), width: '155px' },
 ]
+function displayDate(value) {
+	return new Date(value.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+	})
+}
 const rows = computed(() =>
-	props.data.outstanding.map((row, id) => ({
-		...row,
-		id,
-		oldest: new Date(row.oldest.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		}),
-	})),
+	props.data.outstanding.map((row, id) => ({ ...row, id, oldest: displayDate(row.oldest) })),
 )
 function confirmPublication(course) {
 	selected.value = course

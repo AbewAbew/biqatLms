@@ -128,14 +128,17 @@ it('shows academic summaries and asks before publication without offering gradin
 	const home = mount(Home, { global: options() })
 	const target = document.createElement('div')
 	const review = vi.fn()
-	const course = { name: 'tax', title: 'Tax law' }
+	const course = { name: 'tax', title: 'Tax law', instructors: ['Dr. Hana'], submitted_at: '2026-12-26 23:59:00' }
 	const data = {
 		options: ['Academic'], published_courses: 12, batches: 1, pending: 2,
-		reviews: [course],
+		reviews: [course, { name: "legacy", title: "Older course" }],
 		outstanding: [{ title: 'Arbitration', teachers: ['Teacher One'], count: 2, oldest: '2026-12-22 12:00:00' }],
 	}
 	window.dispatchEvent(new CustomEvent('biqat-academic', { detail: { target, data, review } }))
 	await flushPromises()
+	expect(target.textContent).toContain('Dr. Hana')
+	expect(target.textContent).toContain('26 Dec 2026')
+	expect(target.textContent).toContain('Submission date unavailable')
 	expect(target.textContent).toContain('Teacher One')
 	expect(target.textContent).toContain('22 Dec 2026')
 	const buttons = () => Array.from(target.querySelectorAll('button'))

@@ -22,6 +22,14 @@ GRADING_CUSTOM_FIELDS = {
 		"hidden": 1,
 		"no_copy": 1,
 		"insert_after": "status",
+	}, {
+		"fieldname": "biqat_review_submitted_at",
+		"label": "Submitted for review at",
+		"fieldtype": "Datetime",
+		"read_only": 1,
+		"hidden": 1,
+		"no_copy": 1,
+		"insert_after": "biqat_changes_requested",
 	}],
 	"LMS Payment": [
 		{

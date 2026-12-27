@@ -116,7 +116,12 @@ class TestAccounts(FrappeTestCase):
 		frappe.set_user(self.email)
 		self.assertEqual(current_grader().grants[0].course, course.name)
 		review_course(course.name, "submit")
+		first = course.reload().biqat_review_submitted_at
+		self.assertTrue(first)
 		frappe.set_user("Administrator")
+		course.short_introduction = "Revised"
+		course.save()
+		self.assertEqual(course.reload().biqat_review_submitted_at, first)
 		reviewer = "review-" + self.email
 		create_member(reviewer, ["Moderator"])
 		frappe.set_user(reviewer)
@@ -127,6 +132,9 @@ class TestAccounts(FrappeTestCase):
 		frappe.set_user(self.email)
 		review_course(course.name, "submit")
 		frappe.set_user(reviewer)
+		row = next(r for r in get_home_dashboard()["reviews"] if r.name == course.name)
+		self.assertGreater(row.submitted_at, first)
+		self.assertEqual(row.instructors, [frappe.db.get_value("User", self.email, "full_name")])
 		review_course(course.name, "publish")
 		self.assertTrue(course.reload().published)
 

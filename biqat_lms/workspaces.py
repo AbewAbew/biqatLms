@@ -144,6 +144,33 @@ def grading_oversight(user):
 	]
 
 
+def _course_reviews():
+	"""Use the same instructor credits as the course catalogue."""
+	from biqat_lms.api import get_course_experts_map
+
+	rows = frappe.get_all(
+		"LMS Course",
+		filters={"published": 0, "status": "Under Review"},
+		fields=["name", "title", "biqat_review_submitted_at as submitted_at"],
+		order_by="biqat_review_submitted_at asc, name asc",
+	)
+	if not rows:
+		return []
+	names = [row.name for row in rows]
+	credits = get_course_experts_map(names)
+	editors = {}
+	for row in frappe.db.sql("""
+		SELECT i.parent, u.full_name
+		FROM `tabCourse Instructor` i JOIN `tabUser` u ON u.name=i.instructor
+		WHERE i.parenttype='LMS Course' AND i.parent IN %(courses)s
+		AND i.instructor != 'Administrator' ORDER BY i.idx
+	""", {"courses": tuple(names)}, as_dict=True):
+		editors.setdefault(row.parent, []).append(row.full_name)
+	for row in rows:
+		row.instructors = [profile.full_name for profile in credits.get(row.name, [])] or editors.get(row.name, [])
+	return rows
+
+
 def get_workspace(name, user):
 	if name == "Teaching":
 		return teaching(user)
@@ -166,12 +193,7 @@ def get_workspace(name, user):
 			"batches": frappe.db.count("LMS Batch", {
 				"published": 1, "start_date": ["<=", today], "end_date": [">=", today],
 			}),
-			"reviews": frappe.get_all(
-				"LMS Course",
-				filters={"published": 0, "status": "Under Review"},
-				fields=["name", "title"],
-				order_by="modified",
-			),
+			"reviews": _course_reviews(),
 		}
 	if name == "Administration":
 		return {
@@ -287,9 +309,14 @@ def reconcile(payment: str):
 
 
 def guard_publication(doc, method=None):
+	old = doc.get_doc_before_save()
+	# Only the transition into review records a submission. Ignore stale form values.
+	if doc.status == "Under Review" and (not old or old.status != "Under Review"):
+		doc.biqat_review_submitted_at = now_datetime()
+	else:
+		doc.biqat_review_submitted_at = old.biqat_review_submitted_at if old else None
 	if doc.flags.biqat_review or administrator(frappe.session.user):
 		return
-	old = doc.get_doc_before_save()
 	if cint(doc.published) != cint(old.published if old else 0):
 		frappe.throw(_("Only an academic moderator can publish or unpublish."), frappe.PermissionError)
 	if not doc.published and doc.status == "Approved":
