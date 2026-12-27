@@ -24,6 +24,7 @@ def main(test=False):
 		)
 		shutil.copy2(ROOT / "frontend/BiqatGrading.vue", work / "src/pages")
 		shutil.copy2(ROOT / "frontend/CourseGraders.vue", work / "src/pages/Courses")
+		shutil.copy2(ROOT / "frontend/TeachingCourses.vue", work / "src/pages/Home")
 		(work / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
 		subprocess.run(
 			["git", "apply", f"--directory={work.name}", ROOT / "scripts/lms-2.60.1.patch"],

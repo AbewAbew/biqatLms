@@ -38,6 +38,9 @@ def require_finance():
 
 
 def teaching(user):
+	from lms.lms.utils import get_course_card_details
+	from biqat_lms.api import get_course_experts_map
+
 	grants = assignments(user)
 	editors = frappe.get_all(
 		"Course Instructor",
@@ -52,14 +55,21 @@ def teaching(user):
 		frappe.get_all(
 			"LMS Course",
 			filters={} if administrator(user) else {"name": ["in", sorted(courses)]},
-			fields=["name", "title", "status", "published", "biqat_changes_requested"],
+			fields=[
+				"name", "title", "status", "published", "biqat_changes_requested",
+				"image", "card_gradient", "short_introduction", "lessons", "enrollments",
+				"featured", "rating", "paid_course", "course_price", "currency", "amount_usd",
+				"paid_certificate", "enable_certification",
+			],
 			order_by="title",
 		)
 		if courses or administrator(user)
 		else []
 	)
 	counts = get_pending_count() if grants or administrator(user) else None
-	for row in rows:
+	experts = get_course_experts_map([row.name for row in rows])
+	for row in get_course_card_details(rows):
+		row.instructors = experts.get(row.name) or row.instructors
 		if counts and (administrator(user) or any(r.course == row.name for r in grants)):
 			row.pending = counts["by_course"].get(row.name, 0)
 		row.editor = administrator(user) or row.name in editors

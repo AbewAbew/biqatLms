@@ -150,6 +150,7 @@
 		const course = (c) => href("Review course", base + "/courses/" + encodeURIComponent(c.name));
 		const key = workspaceKey(data.user);
 		const parent = dashboard.parentElement;
+		let cards = null;
 		let request = 0;
 		async function switchTo(workspace) {
 			const seq = ++request;
@@ -246,25 +247,10 @@
 				if (data.can_create) actions.append(button("New course", () => window.dispatchEvent(new Event("biqat-new-course"))));
 				area.append(el("h2", "My courses"));
 				if (!data.courses.length) area.append(el("p", "No assigned courses yet."));
-				for (const c of data.courses) {
-					const links = [];
-					if (c.pending != null)
-						links.push(href("Grading (" + c.pending + ")", base + "/grading?course=" + encodeURIComponent(c.name)));
-					if (c.editor || c.published)
-						links.push(
-							href(
-								c.editor ? "Manage course" : "Open course",
-								base + "/courses/" + encodeURIComponent(c.name),
-							),
-						);
-					if (c.editor && !c.published && c.status !== "Under Review")
-						links.push(button("Submit for review", review(c, "submit")));
-					row(
-						area,
-						c.title,
-						[c.published ? "Published" : c.biqat_changes_requested ? "Changes requested" : c.status || "Draft", ...c.groups].join(" · "),
-						...links,
-					);
+				if (data.courses.length) {
+					const target = el("div");
+					area.append(target);
+					cards = { target, courses: data.courses, review: (course) => review(course, "submit")() };
 				}
 				if (data.classes.length) area.append(el("h2", "Upcoming classes"));
 				for (const c of data.classes)
@@ -280,6 +266,7 @@
 		if (actions.childElementCount) area.insertBefore(actions, area.querySelector("h2"));
 		dashboard.prepend(bar);
 		dashboard.append(area);
+		window.dispatchEvent(new CustomEvent("biqat-teaching-courses", { detail: cards }));
 		parent.classList.toggle(
 			"bq-work-mode",
 			current !== "Administration" &&

@@ -7,9 +7,14 @@ import Detail from '@/pages/Courses/CourseDetail.vue'
 const { call, submit, dialog } = vi.hoisted(() => ({ call: vi.fn(), submit: vi.fn(), dialog: vi.fn() }))
 vi.mock('@/utils', () => ({ cleanError: (value: string) => value }))
 vi.mock('@/stores/session', () => ({ sessionStore: () => ({ brand: {} }) }))
+const push = vi.hoisted(() => vi.fn())
+vi.mock('@/components/CourseCard.vue', () => ({
+	default: { props: ['course'], template: '<div>{{ course.title }}</div>' },
+}))
 vi.mock('vue-router', () => ({
+	RouterLink: { template: '<a><slot /></a>' },
 	useRoute: () => ({ name: 'Home', query: {}, hash: '' }),
-	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+	useRouter: () => ({ push, replace: vi.fn() }),
 }))
 vi.mock('@/pages/Home/AdminHome.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/pages/Home/StudentHome.vue', () => ({ default: { template: '<div />' } }))
@@ -38,7 +43,7 @@ vi.mock('frappe-ui', () => ({
 	usePageMeta: vi.fn(), LoadingIndicator: {}, call, toast: { success: vi.fn() },
 	MultiSelect: { template: `<button @click="$emit('update:modelValue', ['grader@example.org'])">Choose grader</button>` },
 	Button: { template: '<button><slot /></button>' },
-	Tabs: { template: '<div />' }, Badge: {}, Breadcrumbs: {}, Dropdown: {}, Tooltip: {},
+	Tabs: { template: '<div />' }, Badge: { template: "<span><slot /></span>" }, Breadcrumbs: {}, Dropdown: {}, Tooltip: {},
 }))
 
 const translate = (s: string) => s
@@ -85,4 +90,33 @@ it('assigns a staff account to an existing course only on explicit save', async 
 		course: 'tax-101', teachers: ['grader@example.org'], previous: [],
 	})
 	expect(wrapper.text()).not.toContain('Save grading access')
+})
+
+it('shows student cards with only permitted teaching actions and clears them on workspace change', async () => {
+	const home = mount(Home, { global: options() })
+	const target = document.createElement('div')
+	const review = vi.fn()
+	const courses = [
+		{ name: 'tax', title: 'Tax Law', published: 1, pending: 0 },
+		{ name: 'draft', title: 'Draft', editor: true, pending: 2 },
+		{ name: 'review', title: 'Submitted', editor: true, status: 'Under Review' },
+	]
+	window.dispatchEvent(new CustomEvent('biqat-teaching-courses', { detail: { target, courses, review } }))
+	await flushPromises()
+	const cards = target.querySelectorAll('article')
+	expect(cards).toHaveLength(3)
+	expect(cards[0].textContent).toContain('Tax Law')
+	expect(cards[0].textContent).toContain('Grading (0)')
+	expect(cards[0].textContent).toContain('Open course')
+	expect(cards[0].textContent).not.toContain('Manage course')
+	cards[0].querySelector('button')!.click()
+	expect(push).toHaveBeenCalledWith({ name: 'Grading', query: { course: 'tax' } })
+	expect(cards[1].textContent).toContain('Manage course')
+	cards[1].querySelectorAll('button')[2].click()
+	expect(review).toHaveBeenCalledWith(courses[1])
+	expect(cards[2].textContent).not.toContain('Submit for review')
+	window.dispatchEvent(new CustomEvent('biqat-teaching-courses', { detail: null }))
+	await flushPromises()
+	expect(target.textContent).toBe('')
+	home.unmount()
 })
