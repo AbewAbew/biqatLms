@@ -23,6 +23,7 @@ def main(test=False):
 			ignore=shutil.ignore_patterns("node_modules", "dist", ".env*", "*.log"),
 		)
 		shutil.copy2(ROOT / "frontend/BiqatGrading.vue", work / "src/pages")
+		shutil.copy2(ROOT / "frontend/CourseGraders.vue", work / "src/pages/Courses")
 		(work / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
 		subprocess.run(
 			["git", "apply", f"--directory={work.name}", ROOT / "scripts/lms-2.60.1.patch"],

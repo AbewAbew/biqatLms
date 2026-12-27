@@ -135,3 +135,29 @@ class TestAccounts(FrappeTestCase):
 		frappe.set_user(self.email)
 		self.assertFalse(editor(course.name, self.email))
 		self.assertEqual(current_grader().grants[0].course, course.name)
+
+	def test_existing_course_graders(self):
+		from biqat_lms.teaching import course_graders, editor, save_course_graders
+
+		create_member(self.email, ["Batch Evaluator"])
+		course = frappe.get_doc({
+			"doctype": "LMS Course", "title": "Legacy " + frappe.generate_hash(length=7),
+			"description": "Material", "short_introduction": "Overview",
+		}).insert().name
+		self.assertEqual(course_graders(course)["selected"], [])
+		self.assertRaises(frappe.ValidationError, save_course_graders, course, ["Guest"], [])
+		self.assertEqual(save_course_graders(course, [self.email], [])["selected"], [self.email])
+		self.assertRaises(frappe.ValidationError, save_course_graders, course, [], [])
+		save_course_graders(course, [self.email], [self.email])
+		frappe.set_user(self.email)
+		self.assertFalse(editor(course, self.email))
+		self.assertEqual(len(current_grader().grants), 1)
+		self.assertEqual(get_home_dashboard()["courses"][0].name, course)
+		self.assertEqual(get_home_dashboard()["courses"][0].pending, 0)
+		self.assertRaises(frappe.PermissionError, course_graders, course)
+		self.assertRaises(frappe.PermissionError, save_course_graders, course, [], [self.email])
+		frappe.set_user("Administrator")
+		save_course_graders(course, [], [self.email])
+		frappe.set_user(self.email)
+		self.assertFalse(current_grader())
+		self.assertEqual(get_home_dashboard()["courses"], [])

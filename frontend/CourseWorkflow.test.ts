@@ -1,9 +1,11 @@
 import { expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import Graders from '@/pages/Courses/CourseGraders.vue'
 import Home from '@/pages/Home/Home.vue'
 import Detail from '@/pages/Courses/CourseDetail.vue'
 
-const { submit, dialog } = vi.hoisted(() => ({ submit: vi.fn(), dialog: vi.fn() }))
+const { call, submit, dialog } = vi.hoisted(() => ({ call: vi.fn(), submit: vi.fn(), dialog: vi.fn() }))
+vi.mock('@/utils', () => ({ cleanError: (value: string) => value }))
 vi.mock('@/stores/session', () => ({ sessionStore: () => ({ brand: {} }) }))
 vi.mock('vue-router', () => ({
 	useRoute: () => ({ name: 'Home', query: {}, hash: '' }),
@@ -33,7 +35,8 @@ vi.mock('frappe-ui', () => ({
 			: [],
 		submit,
 	}),
-	usePageMeta: vi.fn(), LoadingIndicator: {}, call: vi.fn(), toast: {},
+	usePageMeta: vi.fn(), LoadingIndicator: {}, call, toast: { success: vi.fn() },
+	MultiSelect: { template: `<button @click="$emit('update:modelValue', ['grader@example.org'])">Choose grader</button>` },
 	Button: { template: '<button><slot /></button>' },
 	Tabs: { template: '<div />' }, Badge: {}, Breadcrumbs: {}, Dropdown: {}, Tooltip: {},
 }))
@@ -66,4 +69,20 @@ it('requires administrator confirmation to publish an existing draft', async () 
 	expect(submit).not.toHaveBeenCalled()
 	dialog.mock.calls[0][0].actions[0].onClick(vi.fn())
 	expect(submit).toHaveBeenCalledOnce()
+})
+
+it('assigns a staff account to an existing course only on explicit save', async () => {
+	const result = { selected: [], options: [], restricted: [] }
+	call.mockResolvedValueOnce(result).mockResolvedValueOnce({ ...result, selected: ['grader@example.org'] })
+	const wrapper = mount(Graders, { props: { course: 'tax-101' }, global: options(true) })
+	await flushPromises()
+	await wrapper.get('button').trigger('click')
+	expect(call).toHaveBeenCalledTimes(1)
+	expect(wrapper.text()).toContain('Save grading access')
+	await wrapper.findAll('button')[1].trigger('click')
+	await flushPromises()
+	expect(call).toHaveBeenLastCalledWith('biqat_lms.teaching.save_course_graders', {
+		course: 'tax-101', teachers: ['grader@example.org'], previous: [],
+	})
+	expect(wrapper.text()).not.toContain('Save grading access')
 })

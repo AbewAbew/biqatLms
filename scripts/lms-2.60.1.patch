@@ -416,10 +416,19 @@ diff --git a/src/pages/Courses/CourseDetailsSection.vue b/src/pages/Courses/Cour
  				@update:modelValue="markDirty()"
  			/>
 -			<CourseInstructorsField />
-+			<CourseInstructorsField v-if="staff?.data?.is_system_manager || staff?.data?.name === 'Administrator'" />
++			<CourseGraders :course="doc.name" :key="doc.name" v-if="staff?.data?.is_system_manager || staff?.data?.name === 'Administrator'" />
  			<div class="space-y-1.5">
  				<label class="block text-p-sm-medium text-ink-gray-7">
  					{{ __('Tags') }}
+@@ -90,7 +90,7 @@
+ import { computed, inject, ref } from 'vue'
+ import { createLMSCategory } from '@/utils'
+ import Link from '@/components/Controls/Link.vue'
+-import CourseInstructorsField from '@/pages/Courses/CourseInstructorsField.vue'
++import CourseGraders from '@/pages/Courses/CourseGraders.vue'
+ import CourseThumbnailField from '@/pages/Courses/CourseThumbnailField.vue'
+ import VideoPreviewField from '@/components/Controls/VideoPreviewField.vue'
+ import type { CourseFormContext } from '@/types/api'
 @@ -100,6 +100,7 @@
  	value: string
  }
