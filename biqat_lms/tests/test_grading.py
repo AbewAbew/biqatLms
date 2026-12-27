@@ -616,8 +616,22 @@ class TestBiqatGrading(FrappeTestCase):
 		frappe.set_user(self.outsider_email)
 		with self.assertRaises(frappe.PermissionError):
 			reconcile(row.name)
+		day = str(row.creation)[:10]
+		params = {"course": self.course.name, "from_date": day, "to_date": day}
+		self.assertEqual(payments(**params, search=self.student_email)["pending"], 1)
+		self.assertEqual(payments(**params, state="received")["total"], 0)
+		self.assertRaises(frappe.ValidationError, payments, from_date="2026-02-02", to_date="2026-02-01")
 		frappe.db.set_value("LMS Payment", row.name, "payment_received", 1)
+		report = payments(**params, search=row.name)
+		self.assertEqual(report["amounts"], [{"currency": "ETB", "amount": 500}])
+		self.assertEqual(report["unreconciled"], 1)
+		self.assertEqual(report["issues"], 1)
+		self.assertEqual(report["rows"][0].title, self.course.title)
 		reconcile(row.name)
+		self.assertEqual(payments(**params)["unreconciled"], 0)
+		self.assertEqual(payments(**params)["issues"], 1)
+		frappe.db.set_value("LMS Payment", row.name, "payment_for_certificate", 1)
+		self.assertEqual(payments(**params)["issues"], 0)
 		with self.assertRaises(frappe.ValidationError):
 			reconcile(row.name)
 		self.assertEqual(

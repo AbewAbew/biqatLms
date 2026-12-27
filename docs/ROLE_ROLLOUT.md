@@ -44,3 +44,13 @@ Repeat both logins and try a staff email in the Google flow. Expect a prompt to 
 Test a draft, return, resubmission and publication with separate accounts. Verify a grading-only lecturer cannot edit lessons. Check a student's direct link to /lms/statistics, Finance-only navigation and both themes. Verify notifications and the daily mail scheduler using test submissions.
 
 Chapa activation, verified payment enrollment and financial operating arrangements remain separate work. Do not use reconciliation as payment approval.
+
+## Finance payments
+
+Open Finance to see the recorded payments. Search by student, email, payment ID or order reference. Filter by course, payment status and the date the payment record was created. The end date is inclusive. The four figures cover all matching pages, with received amounts separated by currency.
+
+- **Pending payments** counts payment records awaiting confirmation.
+- **Unreconciled** counts received payments that Finance has yet to check.
+- **Enrollment issues** counts received course or batch payments where the student has no matching enrollment. Certificate purchases are excluded. Investigate these rows with an administrator.
+
+Open a row to see its references, source and reconciliation details. The LMS stores one reconciliation check with the reviewer and time. A missing payment method appears as **Not recorded**. After matching a received payment to the settlement record, tick the confirmation and choose **Mark reconciled**. This does not enroll the student or alter the payment status. You cannot reconcile your own payment.

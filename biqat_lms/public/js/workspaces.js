@@ -40,93 +40,6 @@
 		}
 		parent.append(grid);
 	}
-	function finance(parent, data) {
-		const panel = el("section");
-		parent.append(el("h2", "Payment reconciliation"));
-		parent.append(
-			el(
-				"p",
-				"Match received payments to your bank or cash register. Marking a payment reconciled records your check and leaves enrollment unchanged.",
-			),
-		);
-		parent.append(panel);
-		let page = 0,
-			filter = "all";
-		async function load(start = 0, state = filter) {
-			const result = await call("payments", { state, start });
-			if (!panel.isConnected) return;
-			page = start;
-			filter = state;
-			draw(result);
-		}
-		function draw(result) {
-			panel.replaceChildren();
-			metrics(panel, { "Received payments": result.received, "Awaiting payment": result.pending });
-			const controls = el("div", "", "bq-actions");
-			for (const state of ["all", "received", "pending"])
-				controls.append(
-					button(
-						state[0].toUpperCase() + state.slice(1),
-						() => load(0, state),
-						state === filter,
-					),
-				);
-			panel.append(controls);
-			if (!result.rows.length)
-				panel.append(
-					el(
-						"p",
-						filter === "all"
-							? "No payments have been recorded yet."
-							: "No matching payments.",
-					),
-				);
-			for (const r of result.rows) {
-				const actions = [];
-				if (r.payment_received && !r.own && !r.biqat_checked_by) {
-					actions.push(
-						button("Mark reconciled", async () => {
-							if (
-								!confirm(
-									"Have you matched " +
-										r.name +
-										" against the settlement record? This will record your check without changing enrollment.",
-								)
-							)
-								return;
-							await call("reconcile", { payment: r.name });
-							await load(page);
-						}),
-					);
-				}
-				const status = r.biqat_checked_by
-					? "Checked by " + r.biqat_checked_by + " on " + r.biqat_checked_on
-					: r.payment_received
-						? "Received"
-						: "Pending";
-				const seat = r.enrolled == null ? "" : r.enrolled ? " · Enrolled" : " · No enrollment";
-				row(
-					panel,
-					r.currency + " " + r.amount + " · " + r.member,
-					[
-						r.creation.slice(0, 10),
-						r.name,
-						r.payment_id,
-						r.payment_for_document,
-						status + seat,
-					]
-						.filter(Boolean)
-						.join(" · "),
-					...actions,
-				);
-			}
-			const nav = el("div", "", "bq-actions");
-			if (page) nav.append(button("Previous", () => load(page - 20)));
-			if (page + 20 < result.total) nav.append(button("Next", () => load(page + 20)));
-			panel.append(nav);
-		}
-		draw(data);
-	}
 	async function feedback() {
 		const records = await call("my_feedback");
 		const dialog = el("dialog", "", "bq-feedback");
@@ -151,6 +64,7 @@
 		const key = workspaceKey(data.user);
 		const parent = dashboard.parentElement;
 		let cards = null;
+		let finance = null;
 		let request = 0;
 		async function switchTo(workspace) {
 			const seq = ++request;
@@ -261,11 +175,16 @@
 						href("View batch", base + "/batches/" + encodeURIComponent(c.batch_name)),
 					);
 			}
-			if (current === "Finance") finance(area, data);
+			if (current === "Finance") {
+				const target = el("div");
+				area.append(target);
+				finance = { target, data };
+			}
 		}
 		if (actions.childElementCount) area.insertBefore(actions, area.querySelector("h2"));
 		dashboard.prepend(bar);
 		dashboard.append(area);
+		window.dispatchEvent(new CustomEvent("biqat-finance", { detail: finance }));
 		window.dispatchEvent(new CustomEvent("biqat-teaching-courses", { detail: cards }));
 		parent.classList.toggle(
 			"bq-work-mode",

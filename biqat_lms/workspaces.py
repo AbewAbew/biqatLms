@@ -111,7 +111,14 @@ def get_workspace(name, user):
 	if name == "Teaching":
 		return teaching(user)
 	if name == "Finance":
-		return payments()
+		return {
+			**payments(),
+			"courses": frappe.db.sql("""
+				SELECT DISTINCT p.payment_for_document AS value, COALESCE(c.title, p.payment_for_document) AS label
+				FROM `tabLMS Payment` p LEFT JOIN `tabLMS Course` c ON c.name=p.payment_for_document
+				WHERE p.payment_for_document_type='LMS Course' AND p.payment_for_document IS NOT NULL
+				ORDER BY label""", as_dict=True),
+		}
 	if name == "Academic":
 		counts = pending_count(frappe._dict(kind="staff", user=user))
 		return {
@@ -141,51 +148,80 @@ def get_workspace(name, user):
 
 
 @frappe.whitelist()
-def payments(start=0, state="all"):
+def payments(start: int = 0, state: str = "all", search: str = "", course: str = "",
+             from_date: str = "", to_date: str = ""):
+	"""Summarize the full filtered ledger. Keep currencies and enrollment types separate."""
+	from frappe.utils import add_days, getdate
+
 	require_finance()
-	filters = {}
-	if state == "pending":
-		filters["payment_received"] = 0
-	elif state == "received":
-		filters["payment_received"] = 1
+	conditions = ["1=1"]
+	args = {"offset": max(cint(start), 0)}
+	if state in ("pending", "received"):
+		conditions.append("p.payment_received = %(received)s")
+		args["received"] = int(state == "received")
 	elif state != "all":
 		frappe.throw(_("Invalid payment filter."))
-	rows = frappe.get_all(
-		"LMS Payment",
-		filters=filters,
-		fields=[
-			"name",
-			"creation",
-			"member",
-			"amount",
-			"currency",
-			"payment_received",
-			"payment_id",
-			"payment_for_document",
-			"payment_for_document_type",
-			"payment_for_certificate",
-			"biqat_checked_by",
-			"biqat_checked_on",
-		],
-		order_by="creation desc, name desc",
-		limit_start=max(cint(start), 0),
-		limit_page_length=20,
-	)
+	if course:
+		conditions.append("p.payment_for_document_type='LMS Course' AND p.payment_for_document=%(course)s")
+		args["course"] = course
+	if search.strip():
+		conditions.append("""LOCATE(LOWER(%(term)s), LOWER(CONCAT_WS(' ', u.full_name,
+			p.member, p.name, p.order_id, p.payment_id, p.billing_name))) > 0""")
+		args["term"] = search.strip()
+	if from_date and to_date and getdate(from_date) > getdate(to_date):
+		frappe.throw(_("Start date must be on or before end date."))
+	if from_date:
+		conditions.append("p.creation >= %(from_date)s")
+		args["from_date"] = getdate(from_date)
+	if to_date:
+		conditions.append("p.creation < %(until)s")
+		args["until"] = add_days(getdate(to_date), 1)
+
+	# Existence checks avoid duplicating payment amounts when several records match.
+	enrollment = """CASE
+		WHEN p.payment_for_certificate=1 THEN NULL
+		WHEN p.payment_for_document_type='LMS Course' THEN EXISTS (
+			SELECT 1 FROM `tabLMS Enrollment` e
+			WHERE e.course=p.payment_for_document AND e.member=p.member)
+		WHEN p.payment_for_document_type='LMS Batch' THEN EXISTS (
+			SELECT 1 FROM `tabLMS Batch Enrollment` e
+			WHERE e.batch=p.payment_for_document AND e.member=p.member)
+		END"""
+	source = f"""FROM `tabLMS Payment` p
+		LEFT JOIN `tabUser` u ON u.name=p.member
+		WHERE {' AND '.join(conditions)}"""
+	totals = frappe.db.sql(f"""
+		SELECT p.currency, COUNT(*) AS total,
+			SUM(CASE WHEN p.payment_received=1 THEN p.amount ELSE 0 END) AS amount,
+			SUM(p.payment_received=1) AS received,
+			SUM(p.payment_received=0) AS pending,
+			SUM(p.payment_received=1 AND COALESCE(p.biqat_checked_by,'')='') AS unreconciled,
+			SUM(CASE WHEN p.payment_received=1 AND ({enrollment})=0 THEN 1 ELSE 0 END) AS issues
+		{source} GROUP BY p.currency ORDER BY p.currency""", args, as_dict=True)
+	method = "p.payment_method" if frappe.get_meta("LMS Payment").has_field("payment_method") else "NULL"
+	rows = frappe.db.sql(f"""
+		SELECT p.name, p.creation, p.member, COALESCE(NULLIF(u.full_name,''),p.billing_name) AS student,
+			p.amount, p.currency, p.payment_received, p.payment_id, p.order_id, p.source,
+			p.payment_for_document, p.payment_for_document_type, p.payment_for_certificate,
+			p.biqat_checked_by, p.biqat_checked_on, {method} AS payment_method,
+			{enrollment} AS enrolled
+		{source} ORDER BY p.creation DESC, p.name DESC LIMIT 20 OFFSET %(offset)s""", args, as_dict=True)
+	for doctype in ("LMS Course", "LMS Batch"):
+		items = [r for r in rows if r.payment_for_document_type == doctype]
+		if items:
+			titles = dict(frappe.get_all(doctype, filters={"name": ["in", [r.payment_for_document for r in items]]},
+				fields=["name", "title"], as_list=True))
+			for row in items:
+				row.title = titles.get(row.payment_for_document) or row.payment_for_document
 	for row in rows:
 		row.own = row.member == frappe.session.user
-		if row.payment_for_document_type in ("LMS Course", "LMS Batch") and not row.payment_for_certificate:
-			batch = row.payment_for_document_type == "LMS Batch"
-			row.enrolled = bool(
-				frappe.db.exists(
-					"LMS Batch Enrollment" if batch else "LMS Enrollment",
-					{"member": row.member, "batch" if batch else "course": row.payment_for_document},
-				)
-			)
+		if row.enrolled is not None:
+			row.enrolled = bool(row.enrolled)
 	return {
 		"rows": rows,
-		"total": frappe.db.count("LMS Payment", filters),
-		"received": frappe.db.count("LMS Payment", {"payment_received": 1}),
-		"pending": frappe.db.count("LMS Payment", {"payment_received": 0}),
+		"amounts": [{"currency": t.currency, "amount": t.amount} for t in totals if t.received],
+		**{key: sum(cint(t[key]) for t in totals)
+			for key in ("total", "received", "pending", "unreconciled", "issues")},
 	}
 
 

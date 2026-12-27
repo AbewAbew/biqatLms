@@ -25,6 +25,7 @@ def main(test=False):
 		shutil.copy2(ROOT / "frontend/BiqatGrading.vue", work / "src/pages")
 		shutil.copy2(ROOT / "frontend/CourseGraders.vue", work / "src/pages/Courses")
 		shutil.copy2(ROOT / "frontend/TeachingCourses.vue", work / "src/pages/Home")
+		shutil.copy2(ROOT / "frontend/FinancePayments.vue", work / "src/pages/Home")
 		(work / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
 		subprocess.run(
 			["git", "apply", f"--directory={work.name}", ROOT / "scripts/lms-2.60.1.patch"],
@@ -34,7 +35,8 @@ def main(test=False):
 		if test:
 			shutil.copy2(ROOT / "frontend/BiqatGrading.test.ts", work / "src/tests")
 			shutil.copy2(ROOT / "frontend/CourseWorkflow.test.ts", work / "src/tests")
-			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal", "BiqatGrading", "CourseWorkflow"], cwd=work, check=True)
+			shutil.copy2(ROOT / "frontend/FinancePayments.test.ts", work / "src/tests")
+			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal", "BiqatGrading", "CourseWorkflow", "FinancePayments"], cwd=work, check=True)
 			return
 		subprocess.run(["node_modules/.bin/vite", "build"], cwd=work, check=True)
 		# Publish only a finished build. Keep hashed chunks for open browser sessions.
