@@ -31,7 +31,8 @@ def main(test=False):
 		)
 		if test:
 			shutil.copy2(ROOT / "frontend/BiqatGrading.test.ts", work / "src/tests")
-			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal", "BiqatGrading"], cwd=work, check=True)
+			shutil.copy2(ROOT / "frontend/CourseWorkflow.test.ts", work / "src/tests")
+			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal", "BiqatGrading", "CourseWorkflow"], cwd=work, check=True)
 			return
 		subprocess.run(["node_modules/.bin/vite", "build"], cwd=work, check=True)
 		# Publish only a finished build. Keep hashed chunks for open browser sessions.

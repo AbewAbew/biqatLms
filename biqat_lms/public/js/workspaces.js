@@ -243,7 +243,7 @@
 			if (current === "Teaching") {
 				if (data.pending != null)
 					actions.append(href("Grading (" + data.pending + ")", base + "/grading"));
-				if (data.can_create) actions.append(href("New course", base + "/courses?newCourse=1"));
+				if (data.can_create) actions.append(button("New course", () => window.dispatchEvent(new Event("biqat-new-course"))));
 				area.append(el("h2", "My courses"));
 				if (!data.courses.length) area.append(el("p", "No assigned courses yet."));
 				for (const c of data.courses) {
