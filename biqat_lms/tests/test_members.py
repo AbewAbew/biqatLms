@@ -35,7 +35,7 @@ class TestMemberSettings(FrappeTestCase):
 		save_role(self.user, FINANCE, 0)
 		self.assertFalse(get_roles(self.user)["finance"])
 		self.assertFalse(get_members(role=FINANCE, search=self.user))
-		self.assertIn("LMS Student", frappe.get_roles(self.user))
+		self.assertNotIn("LMS Student", frappe.get_roles(self.user))
 		frappe.set_user(self.user)
 		self.assertEqual(get_home_dashboard("Finance")["workspace"], "Learning")
 
@@ -45,7 +45,7 @@ class TestMemberSettings(FrappeTestCase):
 		self.assertEqual(frappe.db.get_value("User", self.user, "user_type"), "Website User")
 		frappe.set_user(self.user)
 		self.assertEqual(get_home_dashboard()["workspace"], "Finance")
-		self.assertEqual(get_home_dashboard("Academic")["options"], ["Finance", "Learning"])
+		self.assertEqual(get_home_dashboard("Academic")["options"], ["Finance"])
 		self.assertIsNone(get_grading_context())
 		self.assertRaises(frappe.PermissionError, get_members)
 		self.assertRaises(frappe.PermissionError, save_role, self.user, "Moderator", 1)
@@ -65,7 +65,7 @@ class TestMemberSettings(FrappeTestCase):
 		save_role(self.user, "Batch Evaluator", 0)
 		self.assertFalse(frappe.db.exists("Course Evaluator", {"evaluator": self.user}))
 		frappe.set_user(self.user)
-		self.assertEqual(get_home_dashboard()["options"], ["Academic", "Teaching", "Finance", "Learning"])
+		self.assertEqual(get_home_dashboard()["options"], ["Academic", "Teaching", "Finance"])
 
 	def test_moderator_cannot_promote_and_invalid_roles_are_rejected(self):
 		self.assertRaises(frappe.ValidationError, save_role, self.user, "System Manager", 1)

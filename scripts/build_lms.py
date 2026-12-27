@@ -22,6 +22,7 @@ def main(test=False):
 			dirs_exist_ok=True,
 			ignore=shutil.ignore_patterns("node_modules", "dist", ".env*", "*.log"),
 		)
+		shutil.copy2(ROOT / "frontend/BiqatGrading.vue", work / "src/pages")
 		(work / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
 		subprocess.run(
 			["git", "apply", f"--directory={work.name}", ROOT / "scripts/lms-2.60.1.patch"],
@@ -29,7 +30,8 @@ def main(test=False):
 			check=True,
 		)
 		if test:
-			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal"], cwd=work, check=True)
+			shutil.copy2(ROOT / "frontend/BiqatGrading.test.ts", work / "src/tests")
+			subprocess.run(["node_modules/.bin/vitest", "run", "NewMemberModal", "BiqatGrading"], cwd=work, check=True)
 			return
 		subprocess.run(["node_modules/.bin/vite", "build"], cwd=work, check=True)
 		# Publish only a finished build. Keep hashed chunks for open browser sessions.

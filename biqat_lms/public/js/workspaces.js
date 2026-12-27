@@ -219,11 +219,9 @@
 					"Published batches": data.batches,
 				});
 				actions.append(
-					button("Grading", openGradingPanel, true),
+					...(data.options.includes("Administration") ? [href("Grading", base + "/grading")] : []),
 					href("Courses", base + "/courses"),
 					href("Batches", base + "/batches"),
-					href("Teaching assignments", "/app/biqat-teaching-assignment"),
-					button("Instructor profiles", openInstructorManager),
 				);
 				area.append(el("h2", "Course reviews"));
 				if (!data.reviews.length) area.append(el("p", "No courses awaiting publication."));
@@ -234,17 +232,24 @@
 						"Under review",
 						course(c),
 						button("Return to author", review(c, "return")),
-						button("Publish", review(c, "publish"), true),
+						button("Approve and publish", review(c, "publish"), true),
 					);
+			}
+			if (current === "Academic" && data.outstanding.length) {
+				area.append(el("h2", "Awaiting grading"));
+				for (const item of data.outstanding)
+					row(area, item.title, item.teachers.join(", ") || "No assigned grader", el("strong", String(item.count)));
 			}
 			if (current === "Teaching") {
 				if (data.pending != null)
-					actions.append(button("Grading (" + data.pending + ")", openGradingPanel, true));
-				actions.append(href("Courses", base + "/courses"), href("Batches", base + "/batches"));
+					actions.append(href("Grading (" + data.pending + ")", base + "/grading"));
+				if (data.can_create) actions.append(href("New course", base + "/courses?newCourse=1"));
 				area.append(el("h2", "My courses"));
 				if (!data.courses.length) area.append(el("p", "No assigned courses yet."));
 				for (const c of data.courses) {
 					const links = [];
+					if (c.pending != null)
+						links.push(href("Grading (" + c.pending + ")", base + "/grading?course=" + encodeURIComponent(c.name)));
 					if (c.editor || c.published)
 						links.push(
 							href(
@@ -257,7 +262,7 @@
 					row(
 						area,
 						c.title,
-						[c.published ? "Published" : c.status || "Draft", ...c.groups].join(" · "),
+						[c.published ? "Published" : c.biqat_changes_requested ? "Changes requested" : c.status || "Draft", ...c.groups].join(" · "),
 						...links,
 					);
 				}

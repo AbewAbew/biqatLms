@@ -1,5 +1,7 @@
 # Biqat | Roles, sign-in and teaching groups
 
+See the [role rollout guide](ROLE_ROLLOUT.md) for changes to permissions, grading and sign-in.
+
 **Menbere Tsehay Training Series · Staff handbook and rollout plan**
 
 25 December 2026 · Based on Frappe Learning 2.60.1 and the Biqat custom app

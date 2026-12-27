@@ -34,6 +34,7 @@ required_apps = ["frappe/lms"]
 
 # Initialize the website theme in <head>, including native authentication pages.
 base_template = "templates/biqat_base.html"
+jinja = {"methods": ["biqat_lms.accounts.biqat_separate_login"]}
 
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "biqat_lms/public/scss/website"
@@ -64,6 +65,8 @@ website_redirects = [{"source": "/me", "target": "/lms"}]
 
 # Public visitors see the series. Signed-in members start on their LMS Home.
 get_website_user_home_page = "biqat_lms.navigation.website_home"
+on_login = "biqat_lms.accounts.check_login"
+auth_hooks = ["biqat_lms.accounts.check_request"]
 on_session_creation = "biqat_lms.navigation.new_session"
 after_request = ["biqat_lms.navigation.login_destination"]
 home_page = "menbere-tsehay"
@@ -177,6 +180,13 @@ permission_query_conditions = {
 }
 
 has_permission = {
+	"Course Lesson": "biqat_lms.teaching.content_permission",
+	"Course Chapter": "biqat_lms.teaching.content_permission",
+	"LMS Assignment": "biqat_lms.teaching.content_permission",
+	"LMS Quiz": "biqat_lms.teaching.content_permission",
+	"LMS Question": "biqat_lms.teaching.content_permission",
+	"LMS Settings": "biqat_lms.accounts.admin_write",
+	"Biqat Teaching Assignment": "biqat_lms.accounts.admin_write",
 	"LMS Course": "biqat_lms.access.course_permission",
 	"LMS Assignment Submission": "biqat_lms.access.submission_permission",
 	"LMS Quiz Submission": "biqat_lms.access.submission_permission",
@@ -184,7 +194,15 @@ has_permission = {
 }
 
 doc_events = {
-	"LMS Course": {"validate": "biqat_lms.workspaces.guard_publication"},
+	"User": {"validate": "biqat_lms.accounts.validate_user"},
+	"LMS Enrollment": {"before_insert": "biqat_lms.accounts.learner_record", "on_trash": "biqat_lms.accounts.learner_record"},
+	"LMS Batch Enrollment": {"before_insert": "biqat_lms.accounts.learner_record", "on_trash": "biqat_lms.accounts.learner_record"},
+	"LMS Payment": {"before_insert": "biqat_lms.accounts.learner_record"},
+	"LMS Course": {
+		"before_validate": "biqat_lms.teaching.prepare_course",
+		"validate": "biqat_lms.workspaces.guard_publication",
+		"after_insert": "biqat_lms.teaching.assign_creator",
+	},
 	"Chapa Settings": {
 		"on_update": "biqat_lms.setup.payment_defaults.create_chapa_gateway",
 	},
@@ -209,6 +227,8 @@ doc_events = {
 # Keep the stock payment integrations installed, but expose only the gateways
 # selected for the Biqat LMS administrator interface.
 override_whitelisted_methods = {
+	"lms.lms.api.get_user_info": "biqat_lms.accounts.user_info",
+	"frappe.integrations.oauth2_logins.login_via_google": "biqat_lms.accounts.google_login",
 	"lms.lms.api.save_role": "biqat_lms.members.save_role",
 	"lms.lms.api.get_members": "biqat_lms.members.get_members",
 	"lms.lms.utils.get_roles": "biqat_lms.members.get_roles",
@@ -344,3 +364,6 @@ page_renderer = ["biqat_lms.page_renderers.BiqatLMSRenderer"]
 # ------------
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
+
+
+scheduler_events = {"daily": ["biqat_lms.grading.daily_summary"]}

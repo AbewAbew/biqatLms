@@ -3,7 +3,7 @@
 import frappe
 from frappe import _
 
-from biqat_lms.access import FINANCE, academic
+from biqat_lms.access import FINANCE
 
 ROLE_FIELDS = {
 	"lms_student": "LMS Student",
@@ -19,7 +19,7 @@ def _can_manage_staff():
 
 
 def _require_manager():
-	if not academic(frappe.session.user):
+	if not _can_manage_staff():
 		frappe.throw(_("User management access required."), frappe.PermissionError)
 
 
@@ -70,13 +70,6 @@ def save_role(user: str, role: str, value: int):
 	_require_manager()
 	if role not in ROLE_FIELDS.values() or user in {"Guest", "Administrator"} or value not in (0, 1):
 		frappe.throw(_("Invalid member or role."))
-	if not _can_manage_staff():
-		if role != "LMS Student":
-			frappe.throw(_("Ask an administrator to change staff roles."), frappe.PermissionError)
-		from lms.lms.api import save_role as native_save_role
-
-		return native_save_role(user, role, value)
-
 	doc = frappe.get_doc("User", user, for_update=True)
 	if doc.role_profile_name:
 		frappe.throw(_("This account uses a Role Profile. Update it in Desk."))
@@ -94,3 +87,27 @@ def save_role(user: str, role: str, value: int):
 		elif not value:
 			frappe.db.delete("Course Evaluator", {"evaluator": user})
 	return True
+
+
+@frappe.whitelist(methods=["POST"])
+def create_member(email: str, roles: list[str], first_name: str | None = None, last_name: str | None = None):
+	"""Save the selected roles before Frappe sends the welcome link."""
+	_require_manager()
+	email = email.strip().lower()
+	allowed = set(ROLE_FIELDS.values()) - {"LMS Student"}
+	if not isinstance(roles, list) or not set(roles) <= allowed:
+		frappe.throw(_("Invalid staff role."))
+	if frappe.db.exists("User", email):
+		frappe.throw(_("This email is already in use. Choose a different email."))
+	doc = frappe.get_doc({
+		"doctype": "User",
+		"email": email,
+		"first_name": first_name or email.split("@")[0],
+		"last_name": last_name,
+		"send_welcome_email": int(bool(roles)),
+		"roles": [{"role": role} for role in set(roles)],
+	})
+	doc.insert(ignore_permissions=True)
+	if "Batch Evaluator" in roles and not frappe.db.exists("Course Evaluator", {"evaluator": doc.name}):
+		frappe.get_doc({"doctype": "Course Evaluator", "evaluator": doc.name}).insert(ignore_permissions=True)
+	return {"name": doc.name, "full_name": doc.full_name, "email": doc.email}

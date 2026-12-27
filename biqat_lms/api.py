@@ -54,7 +54,7 @@ from biqat_lms.setup.programs import sync_program_member_count
 
 ALLOWED_PAYMENT_GATEWAY_SETTINGS = {"Chapa Settings", "Mpesa Settings"}
 EXPERT_USERNAME_PREFIX = "expert-"
-INSTRUCTOR_MANAGER_ROLES = {"Moderator", "System Manager"}
+INSTRUCTOR_MANAGER_ROLES = {"System Manager"}
 INSTRUCTOR_PROFILE_FIELDS = (
 	"name",
 	"full_name",
@@ -159,6 +159,12 @@ def get_course_details(course: str):
 
 	experts = get_course_experts_map([details.name]).get(details.name, [])
 	details.biqat_experts = experts
+	from biqat_lms.access import administrator, assignments
+
+	user = frappe.session.user
+	details.biqat_can_grade = user != "Guest" and (
+		administrator(user) or any(r.course == details.name for r in assignments(user))
+	)
 	if experts and (has_moderator_role() or not can_modify_course(details.name)):
 		details.instructors = experts
 
@@ -589,6 +595,7 @@ def _require_live_class_administrator():
 
 
 def _require_course_manager(course: str):
+	_require_instructor_manager()
 	_validate_course(course)
 	if not can_modify_course(course):
 		frappe.throw(_("You do not have permission to modify this course."), frappe.PermissionError)

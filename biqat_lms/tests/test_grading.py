@@ -4,6 +4,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 
 from biqat_lms.grading import (
+	daily_summary,
 	get_grading_context,
 	get_grading_filters,
 	get_pending_count,
@@ -422,17 +423,18 @@ class TestBiqatGrading(FrappeTestCase):
 
 	# -- notification preference -----------------------------------------
 
-	def test_submission_alert_is_opt_in(self):
+	def test_daily_summary_is_opt_in(self):
 		submission = self._create_assignment_submission()
 		doc = frappe.get_doc("LMS Assignment Submission", submission.name)
 
 		with patch("biqat_lms.grading.frappe.sendmail") as sendmail:
 			notify_instructor_of_assignment(doc)
+			daily_summary()
 		self.assertFalse(sendmail.called)
 
 		frappe.db.set_value("Biqat Instructor Profile", self.profile.name, "notify_on_submission", 1)
 		with patch("biqat_lms.grading.frappe.sendmail") as sendmail:
-			notify_instructor_of_assignment(doc)
+			daily_summary()
 
 		self.assertTrue(sendmail.called)
 		self.assertEqual(sendmail.call_args.kwargs["recipients"], [self.instructor_email])
@@ -470,7 +472,7 @@ class TestBiqatGrading(FrappeTestCase):
 			get_pending_count()
 		frappe.set_user(self.instructor_email)
 		self.assertEqual(get_home_dashboard()["workspace"], "Teaching")
-		self.assertEqual(get_home_dashboard("Learning")["workspace"], "Learning")
+		self.assertEqual(get_home_dashboard("Learning")["workspace"], "Teaching")
 
 	def _add_group(self):
 		batch = frappe.get_doc(
@@ -538,7 +540,7 @@ class TestBiqatGrading(FrappeTestCase):
 	def test_finance_is_separate_from_grading(self):
 		frappe.get_doc("User", self.outsider_email).add_roles("Biqat Finance Officer")
 		frappe.set_user(self.outsider_email)
-		self.assertEqual(get_home_dashboard()["options"], ["Finance", "Learning"])
+		self.assertEqual(get_home_dashboard()["options"], ["Finance"])
 		with self.assertRaises(frappe.PermissionError):
 			list_gradings()
 		frappe.set_user(self.instructor_email)
@@ -654,3 +656,22 @@ class TestBiqatGrading(FrappeTestCase):
 		self.assertEqual(doc.course, self.course.name)
 		frappe.set_user(self.instructor_email)
 		self.assertEqual(list_gradings()["rows"][0]["id"], doc.name)
+
+	def test_grouped_marks(self):
+		doc = self._create_open_ended_quiz_submission()
+		second = frappe.copy_doc(doc.result[0])
+		second.parent = doc.name
+		second.idx = 2
+		second.db_insert()
+		frappe.set_user(self.instructor_email)
+		first = doc.result[0].name
+		self.assertEqual(get_pending_count()["count"], 1)
+		self.assertRaises(frappe.ValidationError, grade_quiz_answer, first, "")
+		grade_quiz_answer(first, 7)
+		row = list_gradings()["rows"][0]
+		self.assertEqual(row["remaining"], 1)
+		self.assertEqual(len(row["answers"]), 2)
+		self.assertIsNone(row["answers"][1]["marks"])
+		grade_quiz_answer(second.name, 0)
+		self.assertEqual(get_pending_count()["count"], 0)
+		self.assertEqual(list_gradings(status="graded")["total"], 1)

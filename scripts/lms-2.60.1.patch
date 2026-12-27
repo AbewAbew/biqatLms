@@ -1,5 +1,4 @@
 diff --git a/src/components/Layouts/MobileLayout.vue b/src/components/Layouts/MobileLayout.vue
-index 89cf403..5e29b4d 100644
 --- a/src/components/Layouts/MobileLayout.vue
 +++ b/src/components/Layouts/MobileLayout.vue
 @@ -35,6 +35,7 @@
@@ -10,8 +9,18 @@ index 89cf403..5e29b4d 100644
  					:key="tab.label"
  					:class="isVisible(tab) ? 'block' : 'hidden'"
  					class="flex flex-col items-center justify-center py-3 transition active:scale-95"
+@@ -142,6 +143,10 @@
+ 		{
+ 			onSuccess: async (data) => {
+ 				filterLinksToShow(data)
++				if (userResource.data?.biqat_workspaces?.every(name => !['Administration', 'Learning'].includes(name))) {
++					addOtherLinks()
++					return
++				}
+ 				await addPrograms()
+ 				if (isModerator.value || isInstructor.value) {
+ 					addQuizzes()
 diff --git a/src/components/Modals/NewMemberModal.vue b/src/components/Modals/NewMemberModal.vue
-index 7c47369..117eda4 100644
 --- a/src/components/Modals/NewMemberModal.vue
 +++ b/src/components/Modals/NewMemberModal.vue
 @@ -43,28 +43,42 @@
@@ -25,7 +34,7 @@ index 7c47369..117eda4 100644
  							:label="__('Student')"
 -							v-model="roles.lms_student"
 +							:disabled="!isEdit"
-+							:model-value="!isEdit || roles.lms_student"
++							:model-value="isEdit ? roles.lms_student : !staffRoles.length"
 +							@update:model-value="roles.lms_student = Boolean($event)"
  						/>
  						<BooleanSwitch
@@ -54,7 +63,7 @@ index 7c47369..117eda4 100644
 +						/>
  					</div>
 +					<p class="text-p-sm text-ink-gray-6">
-+						{{ __('New accounts start with Student access. Finance covers payments. Assign grading separately under Teaching assignments.') }}
++						{{ __('Staff use a separate email. Students sign in with Google.') }}
 +					</p>
  				</div>
  			</div>
@@ -74,7 +83,7 @@ index 7c47369..117eda4 100644
  const submitting = ref(false)
  
  const props = defineProps<{
-@@ -97,6 +114,7 @@ const ROLE_MAP: Record<string, string> = {
+@@ -97,6 +114,7 @@
  	course_creator: 'Course Creator',
  	batch_evaluator: 'Batch Evaluator',
  	lms_student: 'LMS Student',
@@ -82,7 +91,7 @@ index 7c47369..117eda4 100644
  }
  
  const member = reactive({
-@@ -110,6 +128,7 @@ const roles = reactive({
+@@ -110,6 +128,7 @@
  	course_creator: false,
  	batch_evaluator: false,
  	lms_student: false,
@@ -90,7 +99,7 @@ index 7c47369..117eda4 100644
  })
  
  const initialRoles = reactive({ ...roles })
-@@ -122,6 +141,7 @@ const resetForm = () => {
+@@ -122,6 +141,7 @@
  }
  
  const applyDefaultRoles = () => {
@@ -98,19 +107,54 @@ index 7c47369..117eda4 100644
  	roles.moderator = props.defaultRoles?.includes('moderator') ?? false
  	roles.course_creator = props.defaultRoles?.includes('course_creator') ?? false
  	roles.batch_evaluator =
-@@ -152,7 +172,9 @@ const submit = (close?: () => void) => {
+@@ -151,17 +171,13 @@
+ 	return isEdit.value ? saveRoles(close) : addMember(close)
  }
  
- const assignRoles = async (userEmail: string) => {
+-const assignRoles = async (userEmail: string) => {
 -	const selectedRoles = Object.entries(roles).filter(([_, checked]) => checked)
-+	const selectedRoles = Object.entries(roles).filter(
-+		([key, checked]) => checked && (key === 'lms_student' || canManageStaff.value)
-+	)
+-
+-	for (const [key, _] of selectedRoles) {
+-		await call('lms.lms.api.save_role', {
+-			user: userEmail,
+-			role: ROLE_MAP[key],
+-			value: 1,
+-		})
+-	}
+-}
++const staffRoles = computed(() =>
++	canManageStaff.value
++		? Object.entries(roles)
++				.filter(([key, checked]) => checked && key !== 'lms_student')
++				.map(([key]) => ROLE_MAP[key])
++		: []
++)
  
- 	for (const [key, _] of selectedRoles) {
- 		await call('lms.lms.api.save_role', {
+ const addMember = async (close?: () => void) => {
+ 	if (!member.email?.trim()) {
+@@ -171,16 +187,12 @@
+ 
+ 	submitting.value = true
+ 	try {
+-		const user = await call('frappe.client.insert', {
+-			doc: {
+-				doctype: 'User',
+-				email: member.email.trim(),
+-				first_name: member.first_name.trim() || undefined,
+-				last_name: member.last_name.trim() || undefined,
+-			},
++		const user = await call('biqat_lms.members.create_member', {
++			roles: staffRoles.value,
++			email: member.email.trim(),
++			first_name: member.first_name.trim() || undefined,
++			last_name: member.last_name.trim() || undefined,
+ 		})
+-
+-		await assignRoles(user.name)
+ 
+ 		toast.success(__('Member added successfully'))
+ 		emit('created', user)
 diff --git a/src/components/Settings/Members.vue b/src/components/Settings/Members.vue
-index 45f1cfd..476c0f6 100644
 --- a/src/components/Settings/Members.vue
 +++ b/src/components/Settings/Members.vue
 @@ -52,7 +52,7 @@
@@ -122,7 +166,7 @@ index 45f1cfd..476c0f6 100644
  							<span
  								v-for="role in badgeRoles(member.roles)"
  								:key="role"
-@@ -160,9 +160,10 @@ const start = ref(0)
+@@ -160,9 +160,10 @@
  const roleOptions = [
  	{ label: __('All'), value: 'All' },
  	{ label: __('Student'), value: 'LMS Student' },
@@ -134,7 +178,7 @@ index 45f1cfd..476c0f6 100644
  ]
  
  const displayedMembers = computed(() => memberList.value)
-@@ -237,9 +238,10 @@ const badgeRoles = (roles?: string[]) =>
+@@ -237,9 +238,10 @@
  const getRole = (role: string) => {
  	const map: Record<string, string> = {
  		'LMS Student': 'Student',
@@ -147,7 +191,6 @@ index 45f1cfd..476c0f6 100644
  	return map[role]
  }
 diff --git a/src/components/Sidebar/AppSidebar.vue b/src/components/Sidebar/AppSidebar.vue
-index 7ed08cd..a50b6f2 100644
 --- a/src/components/Sidebar/AppSidebar.vue
 +++ b/src/components/Sidebar/AppSidebar.vue
 @@ -9,7 +9,7 @@
@@ -159,7 +202,29 @@ index 7ed08cd..a50b6f2 100644
  					<div
  						v-if="!link.hideLabel"
  						class="mb-2 mt-3 flex cursor-pointer gap-1.5 px-1 text-base-medium text-ink-gray-5 transition-all duration-300 ease-in-out"
-@@ -675,7 +675,8 @@ const redirectToWebsite = () => {
+@@ -326,7 +326,13 @@
+ 	height: 16,
+ }
+ 
++const updateGradingCount = async () => {
++	const item = sidebarLinks.value?.flatMap(group => group.items).find(link => link.to === 'Grading')
++	if (item) item.count = (await call('biqat_lms.grading.get_pending_count')).count
++}
++
+ onMounted(() => {
++	window.addEventListener('biqat-graded', updateGradingCount)
+ 	setUpOnboarding()
+ 	addKeyboardShortcut()
+ 	updateSidebarLinks()
+@@ -666,6 +672,7 @@
+ 
+ const updateSidebarLinks = () => {
+ 	sidebarLinks.value = getSidebarLinks()
++	updateGradingCount()
+ 	updateSidebarLinksVisibility()
+ 	updateUnreadCount()
+ }
+@@ -675,7 +682,8 @@
  }
  
  const isStudent = computed(() => {
@@ -169,8 +234,15 @@ index 7ed08cd..a50b6f2 100644
  })
  
  const profileIsComplete = computed(() => {
+@@ -717,6 +725,7 @@
+ }
+ 
+ onUnmounted(() => {
++	window.removeEventListener('biqat-graded', updateGradingCount)
+ 	socket.off('publish_lms_notifications')
+ })
+ </script>
 diff --git a/src/components/Sidebar/UserDropdown.vue b/src/components/Sidebar/UserDropdown.vue
-index af68ed8..19dc4e7 100644
 --- a/src/components/Sidebar/UserDropdown.vue
 +++ b/src/components/Sidebar/UserDropdown.vue
 @@ -58,7 +58,7 @@
@@ -178,21 +250,36 @@ index af68ed8..19dc4e7 100644
  	</div>
  	<SettingsModal
 -		v-if="userResource.data?.is_moderator"
-+		v-if="userResource.data?.is_moderator || userResource.data?.is_system_manager"
++		v-if="userResource.data?.is_system_manager || userResource.data?.name === 'Administrator'"
  		v-model="showSettingsModal"
  	/>
  </template>
-@@ -149,7 +149,7 @@ const userDropdownOptions = computed(() => {
+@@ -149,13 +149,13 @@
  						settingsStore.isSettingsOpen = true
  					},
  					condition: () => {
 -						return userResource.data?.is_moderator
-+						return userResource.data?.is_moderator || userResource.data?.is_system_manager
++						return userResource.data?.is_system_manager || userResource.data?.name === 'Administrator'
  					},
  				},
  				{
+ 					component: markRaw(Configuration),
+ 					condition: () => {
+-						return userResource.data?.is_moderator
++						return userResource.data?.is_system_manager
+ 					},
+ 				},
+ 				{
+@@ -166,7 +166,7 @@
+ 					},
+ 					condition: () => {
+ 						return (
+-							userResource.data?.is_moderator &&
++							userResource.data?.is_system_manager &&
+ 							settingsStore.settings.data?.demo_data_present
+ 						)
+ 					},
 diff --git a/src/main.js b/src/main.js
-index 698f49f..25062ad 100644
 --- a/src/main.js
 +++ b/src/main.js
 @@ -1,6 +1,7 @@
@@ -203,15 +290,156 @@ index 698f49f..25062ad 100644
  import App from './App.vue'
  import { createPinia } from 'pinia'
  import dayjs from '@/utils/dayjs'
-@@ -36,3 +37,6 @@ watch(userResource, () => {
+@@ -36,3 +37,6 @@
  
  app.config.globalProperties.$user = userResource
  app.config.globalProperties.$dialog = createDialog
 +
 +// Open the same Users panel from Biqat Home and the sidebar.
 +window.biqatOpenUsers = () => openSettings('Users')
+diff --git a/src/pages/Courses/CourseDetail.vue b/src/pages/Courses/CourseDetail.vue
+--- a/src/pages/Courses/CourseDetail.vue
++++ b/src/pages/Courses/CourseDetail.vue
+@@ -8,7 +8,10 @@
+ 				</Badge>
+ 			</template>
+ 			<template #right-header>
+-				<template v-if="tabIndex === 3 && courseFormRef">
++				<Button v-if="course.data?.biqat_can_grade" @click="router.push({ name: 'Grading', query: { course: courseName } })">
++					{{ __('Grading') }}
++				</Button>
++				<template v-if="canEdit && tabIndex === 3 && courseFormRef">
+ 					<Badge v-if="courseFormRef.isDirty" theme="orange">
+ 						{{ __('Not Saved') }}
+ 					</Badge>
+@@ -72,7 +75,7 @@
+ 					</Button>
+ 				</template>
+ 				<Button
+-					v-if="tabIndex === 1 && course.data"
++					v-if="tabIndex === 1 && course.data && canManage"
+ 					variant="outline"
+ 					@click="courseDashboardRef?.openEnrollModal()"
+ 				>
+@@ -82,7 +85,7 @@
+ 					{{ __('Enroll') }}
+ 				</Button>
+ 				<Button
+-					v-if="user.data?.is_moderator"
++					v-if="canManage && course.data?.published"
+ 					:variant="course.data?.published ? 'outline' : 'solid'"
+ 					:theme="course.data?.published ? 'red' : 'gray'"
+ 					:loading="publishToggle.loading"
+@@ -99,7 +102,7 @@
+ 			<SkeletonLoader v-else variant="course-page" />
+ 		</div>
+ 		<div v-else class="relative flex flex-1 min-h-0 flex-col">
+-			<Tabs :tabs="tabs" v-model="tabIndex">
++			<Tabs :tabs="canEdit ? tabs : tabs.slice(0, 2)" v-model="tabIndex">
+ 				<template #tab-panel="{ tab }">
+ 					<template v-if="course.data">
+ 						<CourseEditor
+@@ -276,6 +279,7 @@
+ 	const hash = route.hash
+ 	if (hash) {
+ 		tabs.value.forEach((tab, index) => {
++			if (index > 1 && !canEdit.value && user.data?.is_moderator) return
+ 			if (tab.label?.toLowerCase() === hash.replace('#', '')) {
+ 				tabIndex.value = index
+ 			}
+@@ -352,8 +356,10 @@
+ 	return user_is_instructor
+ }
+ 
++const canManage = computed(() => user.data?.is_system_manager || user.data?.name === 'Administrator')
++const canEdit = computed(() => canManage.value || isInstructor())
+ const isAdmin = computed<boolean>(() => {
+-	return Boolean(user.data?.is_moderator) || isInstructor()
++	return Boolean(user.data?.is_moderator) || canEdit.value
+ })
+ 
+ const breadcrumbs = computed(() => {
+diff --git a/src/pages/Courses/CourseDetailsSection.vue b/src/pages/Courses/CourseDetailsSection.vue
+--- a/src/pages/Courses/CourseDetailsSection.vue
++++ b/src/pages/Courses/CourseDetailsSection.vue
+@@ -22,7 +22,7 @@
+ 				variant="outline"
+ 				@update:modelValue="markDirty()"
+ 			/>
+-			<CourseInstructorsField />
++			<CourseInstructorsField v-if="staff?.data?.is_system_manager || staff?.data?.name === 'Administrator'" />
+ 			<div class="space-y-1.5">
+ 				<label class="block text-p-sm-medium text-ink-gray-7">
+ 					{{ __('Tags') }}
+@@ -100,6 +100,7 @@
+ 	value: string
+ }
+ 
++const staff = inject<any>('$user')
+ const { resource, markDirty } = inject<CourseFormContext>('courseForm')!
+ 
+ const doc = computed(() => resource.doc)
+diff --git a/src/pages/Courses/CourseForm.vue b/src/pages/Courses/CourseForm.vue
+--- a/src/pages/Courses/CourseForm.vue
++++ b/src/pages/Courses/CourseForm.vue
+@@ -141,7 +141,7 @@
+ provide<CourseFormContext>('courseForm', courseFormContext)
+ 
+ onMounted(() => {
+-	if (!user.data?.is_moderator && !user.data?.is_instructor) {
++	if (!user.data?.is_system_manager && !user.data?.is_instructor) {
+ 		router.push({ name: 'Courses' })
+ 	}
+ })
+@@ -291,7 +291,7 @@
+ ])
+ 
+ const checkPermission = (): void => {
+-	if (user.data?.is_moderator) return
++	if (user.data?.is_system_manager) return
+ 	const isInstructor = instructors.value?.some(
+ 		(i: string) => i == user.data?.name
+ 	)
+diff --git a/src/pages/Courses/NewCourseModal.vue b/src/pages/Courses/NewCourseModal.vue
+--- a/src/pages/Courses/NewCourseModal.vue
++++ b/src/pages/Courses/NewCourseModal.vue
+@@ -16,7 +16,9 @@
+ 						:inlineCreate="true"
+ 						:onCreate="createCategory"
+ 					/>
++					<FormControl v-if="!admin" :label="__('Instructor')" :modelValue="user.data?.full_name" disabled />
+ 					<MultiLink
++						v-else
+ 						ref="instructorsRef"
+ 						v-model="course.instructors"
+ 						doctype="User"
+@@ -24,7 +26,7 @@
+ 						:searchParams="{ roles: JSON.stringify(INSTRUCTOR_ROLES) }"
+ 						:transform="transformUsers"
+ 						:extraOptions="resolvedSelected"
+-						:label="__('Instructors')"
++						:label="__('Teaching account')"
+ 						:placeholder="__('Select instructors')"
+ 						:required="true"
+ 						:onCreate="openMemberModal"
+@@ -158,6 +160,7 @@
+ const { capture } = useTelemetry()
+ const { updateOnboardingStep } = useOnboarding('learning')
+ const user = inject<any>('$user')
++const admin = computed(() => user.data?.is_system_manager || user.data?.name === 'Administrator')
+ const courseCreated = ref(false)
+ const showMemberModal = ref<boolean>(false)
+ 
+@@ -305,7 +308,7 @@
+ 	props.courses.insert.submit(
+ 		{
+ 			...course.value,
+-			instructors: course.value.instructors.map((instructor) => ({
++			instructors: (admin.value ? course.value.instructors : [user.data.name]).map((instructor) => ({
+ 				instructor: instructor,
+ 			})),
+ 		},
 diff --git a/src/pages/Home/Home.vue b/src/pages/Home/Home.vue
-index 679c91c..cd6e6d8 100644
 --- a/src/pages/Home/Home.vue
 +++ b/src/pages/Home/Home.vue
 @@ -36,7 +36,7 @@
@@ -223,18 +451,18 @@ index 679c91c..cd6e6d8 100644
  			:myLiveClasses="myLiveClasses"
  		/>
  	</div>
-@@ -56,6 +56,10 @@ const evalCount = ref(0)
+@@ -55,6 +55,10 @@
+ const evalCount = ref(0)
  const currentTab = ref<'student' | 'instructor'>('student')
  const showStreakModal = ref(false)
- 
++
 +// A Finance officer may have no Student role. Avoid loading the native
 +// student panels for that account. Biqat's Learning tab loads its own summary.
 +const financeHome = computed(() => user.data?.roles?.includes('Biqat Finance Officer') && !isAdmin.value)
-+
+ 
  const fetchEvalCount = () => {
  	call('frappe.client.get_count', {
- 		doctype: 'LMS Certificate Request',
-@@ -88,6 +92,7 @@ const isHomeLoading = computed(() => {
+@@ -88,6 +92,7 @@
  })
  
  onMounted(() => {
@@ -242,7 +470,7 @@ index 679c91c..cd6e6d8 100644
  	if (isAdmin.value) {
  		currentTab.value = 'instructor'
  	} else {
-@@ -98,7 +103,7 @@ onMounted(() => {
+@@ -98,7 +103,7 @@
  
  const myLiveClasses = createResource({
  	url: 'lms.lms.api.get_my_live_classes',
@@ -251,7 +479,7 @@ index 679c91c..cd6e6d8 100644
  })
  
  const adminLiveClasses = createResource({
-@@ -113,7 +118,7 @@ const adminEvals = createResource({
+@@ -113,7 +118,7 @@
  
  const streakInfo = createResource({
  	url: 'lms.lms.api.get_streak_info',
@@ -261,23 +489,21 @@ index 679c91c..cd6e6d8 100644
  
  const subtitle = computed(() => {
 diff --git a/src/pages/Profile.vue b/src/pages/Profile.vue
-index f6bdbf9..487d772 100644
 --- a/src/pages/Profile.vue
 +++ b/src/pages/Profile.vue
-@@ -261,7 +261,7 @@ const getTabButtons = () => {
+@@ -261,7 +261,7 @@
  		{ label: __('About'), value: 'About' },
  		{ label: __('Certificates'), value: 'Certificates' },
  	]
 -	if ($user.data?.is_moderator) {
-+	if ($user.data?.is_moderator || $user.data?.is_system_manager) {
++	if ($user.data?.name === "Administrator" || $user.data?.is_system_manager) {
  		buttons.push({ label: __('Roles'), value: 'Roles' })
  	}
  
 diff --git a/src/pages/ProfileRoles.vue b/src/pages/ProfileRoles.vue
-index 26380d7..8ed5e07 100644
 --- a/src/pages/ProfileRoles.vue
 +++ b/src/pages/ProfileRoles.vue
-@@ -26,32 +26,46 @@
+@@ -26,22 +26,33 @@
  				size="sm"
  				:label="__('Course Creator')"
  				:description="__('Build and manage courses, chapters, and lessons')"
@@ -302,7 +528,7 @@ index 26380d7..8ed5e07 100644
 +				:disabled="!canManageStaff"
  				v-model="moderator"
  				@update:modelValue="saveRole('moderator')"
- 			/>
++			/>
 +			<BooleanSwitch
 +				v-if="canManageStaff"
 +				size="sm"
@@ -310,10 +536,10 @@ index 26380d7..8ed5e07 100644
 +				:description="__('Review payments, check enrollments and reconcile receipts')"
 +				v-model="finance"
 +				@update:modelValue="saveRole('finance')"
-+			/>
+ 			/>
  		</div>
  	</div>
- </template>
+@@ -49,9 +60,12 @@
  <script setup>
  import { call, createResource, toast } from 'frappe-ui'
  import BooleanSwitch from '@/components/Controls/BooleanSwitch.vue'
@@ -328,7 +554,7 @@ index 26380d7..8ed5e07 100644
  const moderator = ref(false)
  const course_creator = ref(false)
  const batch_evaluator = ref(false)
-@@ -65,6 +79,14 @@ const props = defineProps({
+@@ -65,6 +79,14 @@
  	},
  })
  
@@ -343,7 +569,7 @@ index 26380d7..8ed5e07 100644
  const roles = createResource({
  	url: 'lms.lms.utils.get_roles',
  	makeParams(values) {
-@@ -73,15 +95,7 @@ const roles = createResource({
+@@ -73,15 +95,7 @@
  		}
  	},
  	onSuccess(data) {
@@ -360,7 +586,7 @@ index 26380d7..8ed5e07 100644
  	},
  })
  
-@@ -96,17 +110,16 @@ watch(
+@@ -96,17 +110,16 @@
  )
  
  const saveRole = async (role) => {
@@ -389,11 +615,41 @@ index 26380d7..8ed5e07 100644
 +	}
  }
  </script>
+diff --git a/src/router.js b/src/router.js
+--- a/src/router.js
++++ b/src/router.js
+@@ -80,6 +80,11 @@
+ 		props: true,
+ 	},
+ 	{
++		path: '/grading',
++		name: 'Grading',
++		component: () => import('@/pages/BiqatGrading.vue'),
++	},
++	{
+ 		path: '/statistics',
+ 		name: 'Statistics',
+ 		component: () => import('@/pages/Statistics.vue'),
+@@ -268,6 +273,15 @@
+ 	} catch (error) {
+ 		isLoggedIn = false
+ 	}
++
++	const user = isLoggedIn ? userResource.data : null
++	const admin = user?.is_system_manager || user?.name === 'Administrator'
++	if (to.name === 'Grading' && !user?.biqat_grader)
++		return next({ name: user ? 'Home' : 'Courses' })
++	if (to.name === 'Statistics' && !admin && !user?.is_moderator)
++		return next({ name: user ? 'Home' : 'Courses' })
++	if (!admin && ['ProfileRoles', 'DataImportList', 'NewDataImport', 'DataImport'].includes(to.name))
++		return next({ name: user ? 'Home' : 'Courses' })
+ 
+ 	if (!isLoggedIn) {
+ 		if (to.name == 'Home') router.push({ name: 'Courses' })
 diff --git a/src/tests/NewMemberModal.test.ts b/src/tests/NewMemberModal.test.ts
-index 3d27dd7..45820c2 100644
 --- a/src/tests/NewMemberModal.test.ts
 +++ b/src/tests/NewMemberModal.test.ts
-@@ -84,7 +84,10 @@ vi.stubGlobal('__', (s: string) => s)
+@@ -84,7 +84,10 @@
  const mountModal = (props: Record<string, unknown> = {}) =>
  	mount(NewMemberModal, {
  		props: { modelValue: false, ...props },
@@ -405,28 +661,65 @@ index 3d27dd7..45820c2 100644
  	})
  
  // Open by transitioning modelValue false -> true so the component's
-@@ -163,17 +166,17 @@ describe('NewMemberModal — add mode', () => {
+@@ -134,7 +137,7 @@
+ 		expect(closeMock).not.toHaveBeenCalled()
+ 	})
+ 
+-	it('inserts the user then assigns only the selected roles, emits created, closes', async () => {
++	it('creates member with staff roles in one request', async () => {
+ 		const w = mountModal()
+ 		await open(w)
+ 		callMock.mockResolvedValueOnce({ name: 'jane@doe.com' }) // insert
+@@ -144,37 +147,26 @@
+ 		await w.get('[data-testid="role-Moderator"]').trigger('click')
+ 		await clickAction(w, 'Add')
+ 
+-		expect(callMock).toHaveBeenCalledWith('frappe.client.insert', {
+-			doc: {
+-				doctype: 'User',
+-				email: 'jane@doe.com',
+-				first_name: undefined,
+-				last_name: undefined,
+-			},
+-		})
+-		const roleCalls = saveRoleCalls()
+-		expect(roleCalls).toHaveLength(1)
+-		expect(roleCalls[0][1]).toEqual({
+-			user: 'jane@doe.com',
+-			role: 'Moderator',
+-			value: 1,
+-		})
++		expect(callMock).toHaveBeenCalledWith('biqat_lms.members.create_member', {
++			roles: ['Moderator'],
++			email: 'jane@doe.com',
++			first_name: undefined,
++			last_name: undefined,
++		})
++		expect(callMock).toHaveBeenCalledTimes(1)
+ 		expect(w.emitted('created')?.[0]?.[0]).toEqual({ name: 'jane@doe.com' })
  		expect(closeMock).toHaveBeenCalled()
  	})
  
 -	it('assigns multiple selected roles with value 1', async () => {
-+	it('shows Student by default and assigns the chosen staff role', async () => {
++	it('turns Student off when picking staff roles', async () => {
  		const w = mountModal()
  		await open(w)
  		callMock.mockResolvedValueOnce({ name: 'x@y.com' })
  		await w.get('[data-testid="field-Email"]').setValue('x@y.com')
  		await w.get('[data-testid="role-Moderator"]').trigger('click')
 -		await w.get('[data-testid="role-Student"]').trigger('click')
-+		expect(w.get('[data-testid="role-Student"]').attributes('data-checked')).toBe('true')
- 		await clickAction(w, 'Add')
- 		const roles = saveRoleCalls().map((c) => c[1].role)
- 		expect(roles).toContain('Moderator')
+-		await clickAction(w, 'Add')
+-		const roles = saveRoleCalls().map((c) => c[1].role)
+-		expect(roles).toContain('Moderator')
 -		expect(roles).toContain('LMS Student')
-+		expect(roles).not.toContain('LMS Student') // Added by the User insert hook
- 		expect(saveRoleCalls().every((c) => c[1].value === 1)).toBe(true)
+-		expect(saveRoleCalls().every((c) => c[1].value === 1)).toBe(true)
++		expect(w.get('[data-testid="role-Student"]').attributes('data-checked')).toBe('false')
++		await clickAction(w, 'Add')
++		expect(callMock.mock.calls[0][1].roles).toEqual(['Moderator'])
  	})
  
-@@ -375,3 +378,22 @@ describe('NewMemberModal — adversarial / state isolation', () => {
+ 	it('pre-applies defaultRoles when opened', async () => {
+@@ -375,3 +367,20 @@
  		expect(saveRoleCalls()).toHaveLength(1)
  	})
  })
@@ -438,22 +731,47 @@ index 3d27dd7..45820c2 100644
 +	await w.get('[data-testid="field-Email"]').setValue('finance@example.org')
 +	await w.get('[data-testid="role-Finance Officer"]').trigger('click')
 +	await clickAction(w, 'Add')
-+	expect(saveRoleCalls()[0][1]).toEqual({
-+		user: 'finance@example.org', role: 'Biqat Finance Officer', value: 1,
-+	})
++	expect(callMock.mock.calls[0][1].roles).toEqual(['Biqat Finance Officer'])
 +	const edit = mountModal({ editMember: editMember(['Biqat Finance Officer']) })
 +	await open(edit)
 +	const toggle = edit.get('[data-testid="role-Finance Officer"]')
 +	expect(toggle.attributes('data-checked')).toBe('true')
 +	await toggle.trigger('click')
 +	await clickAction(edit, 'Save')
-+	expect(saveRoleCalls()[1][1]).toMatchObject({ role: 'Biqat Finance Officer', value: 0 })
++	expect(saveRoleCalls()[0][1]).toMatchObject({ role: 'Biqat Finance Officer', value: 0 })
 +})
+diff --git a/src/utils/index.js b/src/utils/index.js
+--- a/src/utils/index.js
++++ b/src/utils/index.js
+@@ -449,6 +449,15 @@
+ 
+ export function getSidebarLinks(forMobile = false) {
+ 	let links = getSidebarItems(forMobile)
++	const { userResource } = usersStore()
++	const spaces = userResource.data?.biqat_workspaces || []
++	if (spaces.length && !spaces.includes('Administration') && !spaces.includes('Learning')) {
++		links = links.slice(0, 1)
++		links[0].items = links[0].items.filter(item => ['Home', 'Notifications'].includes(item.label))
++	}
++	if (userResource.data?.biqat_grader)
++		links[0].items.push({ label: 'Grading', icon: 'CheckCircle', to: 'Grading', activeFor: ['Grading'] })
++
+ 
+ 	links.forEach((link) => {
+ 		link.items = link.items.filter((item) => {
+@@ -801,7 +810,7 @@
+ 	const { userResource } = usersStore()
+ 	return (
+ 		!readOnlyMode &&
+-		(userResource.data?.is_instructor || userResource.data?.is_moderator)
++		(userResource.data?.is_instructor || userResource.data?.is_system_manager)
+ 	)
+ }
+ 
 diff --git a/vite.config.js b/vite.config.js
-index 2fe748d..3804a3f 100644
 --- a/vite.config.js
 +++ b/vite.config.js
-@@ -18,7 +18,10 @@ export default defineConfig(async ({ mode }) => {
+@@ -18,7 +18,10 @@
  				lucideIcons: true,
  				jinjaBootData: true,
  				buildConfig: {
@@ -465,7 +783,7 @@ index 2fe748d..3804a3f 100644
  				},
  			}),
  			vue(),
-@@ -30,8 +33,8 @@ export default defineConfig(async ({ mode }) => {
+@@ -30,8 +33,8 @@
  				workbox: {
  					cleanupOutdatedCaches: true,
  					maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

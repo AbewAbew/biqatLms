@@ -15,13 +15,15 @@ The scoring and notification behaviour those saves would have produced is
 reproduced explicitly below.
 """
 
+from urllib.parse import quote
+
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
 from frappe.utils import cint, get_url, validate_email_address
 from lms.lms.utils import get_lms_route
 
-from biqat_lms.access import assert_review, current_grader, resolve_grader, review_condition
+from biqat_lms.access import assignments, assert_review, current_grader, resolve_grader, review_condition
 
 ASSIGNMENT_SUBMISSION = "LMS Assignment Submission"
 QUIZ_RESULT = "LMS Quiz Result"
@@ -32,7 +34,6 @@ ASSIGNMENT_STATUSES = {"Pass", "Fail", "Not Graded", "Not Applicable"}
 UNGRADED = "Not Graded"
 PENDING = "pending"
 GRADED = "graded"
-MAX_PENDING_ROWS = 500
 
 
 # ---------------------------------------------------------------------------
@@ -153,13 +154,28 @@ def get_grading_filters():
 @frappe.whitelist()
 def get_pending_count():
 	"""Total items awaiting review, for the sidebar badge."""
-	grader = resolve_grader()
+	return pending_count(resolve_grader())
+
+
+def pending_count(grader):
 	courses = _scoped_courses(grader)
 	if courses is not None and not courses:
-		return {"count": 0}
+		return {"count": 0, "by_course": {}}
 
-	rows = _assignment_rows(grader, courses, PENDING, None) + _quiz_rows(grader, courses, PENDING, None)
-	return {"count": len(rows)}
+	condition = review_condition(grader, "s")
+	rows = frappe.db.sql(f"""
+		SELECT s.course, COUNT(*) FROM `tabLMS Assignment Submission` s
+		WHERE {condition} AND s.status = %s GROUP BY s.course
+		UNION ALL
+		SELECT s.course, COUNT(DISTINCT s.name) FROM `tabLMS Quiz Submission` s
+		JOIN `tabLMS Quiz Result` r ON r.parent=s.name AND r.parenttype=%s AND r.parentfield='result'
+		JOIN `tabLMS Question` q ON q.name=r.question_name
+		WHERE {condition} AND q.type=%s AND IFNULL(r.biqat_graded,0)=0 GROUP BY s.course
+	""", (UNGRADED, QUIZ_SUBMISSION, OPEN_ENDED))
+	by_course = {}
+	for course, count in rows:
+		by_course[course] = by_course.get(course, 0) + count
+	return {"count": sum(by_course.values()), "by_course": by_course}
 
 
 @frappe.whitelist()
@@ -174,11 +190,7 @@ def list_gradings(
 ):
 	"""One page of assignment submissions and open-ended quiz answers.
 
-	Both kinds are merged into a single list ordered oldest-first so the queue
-	is worked in the order learners submitted, and so paging behaves sensibly
-	across the two sources. Each source is capped at `MAX_PENDING_ROWS` before
-	merging; the cap is high enough for a realistic backlog and keeps the query
-	simple, and the reported total says when it has been reached.
+	Group answers before paging so a quiz attempt stays together.
 	"""
 	grader = resolve_grader()
 	if status not in {PENDING, GRADED, "all"}:
@@ -246,14 +258,13 @@ def _assignment_rows(grader, courses: list[str] | None, status: str, search: str
 	if search:
 		conditions.append("(a.member_name LIKE %s OR a.member LIKE %s OR a.assignment_title LIKE %s)")
 		values.extend([f"%{search.strip()}%"] * 3)
-	values.append(MAX_PENDING_ROWS)
 	rows = frappe.db.sql(
 		f"""SELECT a.name, a.assignment_title, a.course, a.member, a.member_name,
 			a.question, a.answer, a.type, a.assignment_attachment, a.status,
 			a.comments, a.biqat_attributed_instructor, a.creation
 			FROM `tabLMS Assignment Submission` a
 			WHERE {" AND ".join(conditions)}
-			ORDER BY a.creation ASC LIMIT %s""",
+			ORDER BY a.creation ASC, a.name""",
 		tuple(values),
 		as_dict=True,
 	)
@@ -285,11 +296,6 @@ def _quiz_rows(grader, courses: list[str] | None, status: str, search: str | Non
 	conditions = " AND " + review_condition(grader, "submission")
 	values: list = [QUIZ_SUBMISSION, OPEN_ENDED]
 
-	if status == PENDING:
-		conditions += " AND IFNULL(result.biqat_graded, 0) = 0"
-	elif status == GRADED:
-		conditions += " AND IFNULL(result.biqat_graded, 0) = 1"
-
 	if courses is not None:
 		placeholders = ", ".join(["%s"] * len(courses))
 		conditions += f" AND submission.course IN ({placeholders})"
@@ -303,12 +309,10 @@ def _quiz_rows(grader, courses: list[str] | None, status: str, search: str | Non
 		)
 		values.extend([term, term, term])
 
-	values.append(MAX_PENDING_ROWS)
-
 	rows = frappe.db.sql(
 		f"""
 			SELECT
-				result.name AS quiz_result,
+				result.name AS quiz_result, submission.name AS attempt,
 				result.question,
 				result.answer,
 				result.marks,
@@ -333,34 +337,37 @@ def _quiz_rows(grader, courses: list[str] | None, status: str, search: str | Non
 				AND result.parentfield = 'result'
 				AND question.type = %s
 				{conditions}
-			ORDER BY submission.creation ASC
-			LIMIT %s
+			ORDER BY submission.creation ASC, submission.name, result.idx
 		""",
 		tuple(values),
 		as_dict=True,
 	)
 	_attach_instructor_names(rows)
 
-	return [
-		{
-			"kind": "quiz",
-			"id": row.quiz_result,
-			"title": row.quiz_title,
-			"learner": row.member_name or row.member,
-			"course": row.course,
-			"course_title": row.course_title,
-			"submitted": row.creation,
-			"status": _("Graded") if row.biqat_graded else UNGRADED,
-			"prompt": row.question,
-			"answer": row.answer,
-			"marks": row.marks,
-			"marks_out_of": row.marks_out_of,
-			"feedback": row.biqat_feedback,
-			"attributed_instructor": row.biqat_attributed_instructor,
+	attempts = {}
+	for row in rows:
+		attempt = attempts.setdefault(row.attempt, {
+			"kind": "quiz", "attempt": row.attempt, "title": row.quiz_title,
+			"learner": row.member_name or row.member, "course": row.course,
+			"course_title": row.course_title, "submitted": row.creation,
+			"answers": [], "remaining": 0,
+		})
+		attempt["answers"].append({
+			"id": row.quiz_result, "prompt": row.question, "answer": row.answer,
+			"marks": row.marks if row.biqat_graded else None, "marks_out_of": row.marks_out_of,
+			"feedback": row.biqat_feedback, "attributed_instructor": row.biqat_attributed_instructor,
 			"attributed_instructor_name": row.attributed_instructor_name,
-		}
-		for row in rows
-	]
+		})
+		if not row.biqat_graded:
+			attempt["remaining"] += 1
+	result = []
+	for attempt in attempts.values():
+		pending = bool(attempt["remaining"])
+		if status != "all" and pending != (status == PENDING):
+			continue
+		attempt["status"] = UNGRADED if pending else _("Graded")
+		result.append({**attempt["answers"][0], **attempt})
+	return result
 
 
 def _attach_course_titles(rows: list) -> None:
@@ -474,6 +481,7 @@ def grade_quiz_answer(
 		QUIZ_SUBMISSION,
 		row.parent,
 		["name", "course", "biqat_batch", "member", "quiz_title", "score_out_of"],
+		for_update=True,
 		as_dict=True,
 	)
 	if not submission:
@@ -482,6 +490,8 @@ def grade_quiz_answer(
 	assert_review(grader, submission)
 	attribution = _resolve_attribution(grader, submission.course, attributed_to)
 
+	if not str(marks).isascii() or not str(marks).isdigit():
+		frappe.throw(_("Enter a whole number for the mark."))
 	marks = cint(marks)
 	if marks < 0 or marks > cint(row.marks_out_of):
 		frappe.throw(
@@ -660,42 +670,54 @@ def _submission_has_open_ended(submission: str) -> bool:
 
 
 def _alert_instructors(course, batch, member, subject, detail) -> None:
-	"""Email the attributed instructors who have opted in.
-
-	Alerts are opt-in per profile so an instructor on a large cohort is not
-	emailed on every submission.
-	"""
 	if not course:
 		return
 
 	recipients = frappe.db.sql(
-		"""SELECT DISTINCT u.email
+		"""SELECT DISTINCT u.name
 			FROM `tabBiqat Teaching Assignment` a
 			JOIN `tabUser` u ON u.name=a.teacher AND u.enabled=1
 			JOIN `tabBiqat Instructor Profile` p ON p.name=a.profile AND p.enabled=1
-			WHERE a.enabled=1 AND a.course=%s AND p.notify_on_submission=1
+			WHERE a.enabled=1 AND a.course=%s
 			AND u.name != %s AND (IFNULL(a.batch, '')='' OR (a.batch=%s AND EXISTS (
 				SELECT 1 FROM `tabBatch Course` bc WHERE bc.parent=a.batch
 				AND bc.parenttype='LMS Batch' AND bc.course=a.course)))""",
 		(course, member, batch),
 		pluck=True,
 	)
-	recipients = [email for email in recipients if validate_email_address(email)]
-	if not recipients:
-		return
+	if recipients:
+		make_notification_logs(frappe._dict({
+			"subject": subject + " · " + frappe.utils.escape_html(detail),
+			"type": "Alert", "link": get_lms_route("grading") + "?course=" + quote(course, safe=""),
+			"from_user": None,
+		}), recipients)
 
-	course_title = frappe.db.get_value("LMS Course", course, "title") or course
-	grading_url = get_url(get_lms_route("grading"))
-	frappe.sendmail(
-		recipients=recipients,
-		subject=subject,
-		content=f"""
-			<p>{frappe.utils.escape_html(detail)}</p>
-			<p>{_("Course")}: <strong>{frappe.utils.escape_html(course_title)}</strong></p>
-			<p><a href="{grading_url}">{_("Open the grading queue")}</a></p>
-		""",
-		now=False,
-	)
+
+def daily_summary():
+	"""One private email per opted-in teacher with pending work."""
+	for teacher in frappe.db.sql(
+		"""SELECT DISTINCT a.teacher FROM `tabBiqat Teaching Assignment` a
+		JOIN `tabBiqat Instructor Profile` p ON p.name=a.profile
+		JOIN `tabUser` u ON u.name=a.teacher
+		WHERE p.enabled=1 AND p.notify_on_submission=1 AND a.enabled=1 AND u.enabled=1""",
+		pluck=True,
+	):
+		grants = assignments(teacher)
+		if not grants or not validate_email_address(teacher):
+			continue
+		grader = frappe._dict(kind="instructor", user=teacher, grants=grants)
+		counts = pending_count(grader)["by_course"]
+		if not counts:
+			continue
+		items = "".join(
+			"<li>{0} · {1}</li>".format(frappe.utils.escape_html(
+				frappe.db.get_value("LMS Course", course, "title") or course), count)
+			for course, count in counts.items()
+		)
+		frappe.sendmail(
+			recipients=[teacher], subject=_("Your daily grading summary"),
+			content=f'<ul>{items}</ul><a href="{get_url(get_lms_route("grading"))}">{_("Open grading")}</a>',
+		)
 
 
 @frappe.whitelist()

@@ -3,10 +3,10 @@
 import frappe
 from frappe import _
 from frappe.utils import cint, now_datetime
-from lms.lms.utils import can_modify_course
+from biqat_lms.teaching import editor
 
-from biqat_lms.access import FINANCE, academic, assignments
-from biqat_lms.grading import get_pending_count
+from biqat_lms.access import FINANCE, academic, administrator, assignments
+from biqat_lms.grading import get_pending_count, pending_count
 
 
 def workspace_options(user):
@@ -21,12 +21,12 @@ def workspace_options(user):
 		admin
 		or roles.intersection({"Course Creator", "Batch Evaluator"})
 		or assignments(user)
-		or frappe.db.exists("Course Instructor", {"parenttype": "LMS Course", "instructor": user})
+		or frappe.db.exists("Course Instructor", {"parenttype": ["in", ["LMS Course", "LMS Batch"]], "instructor": user})
 	):
 		options.append("Teaching")
 	if admin or FINANCE in roles:
 		options.append("Finance")
-	return [*options, "Learning"]
+	return options or ["Learning"]
 
 
 def require_finance():
@@ -51,15 +51,18 @@ def teaching(user):
 	rows = (
 		frappe.get_all(
 			"LMS Course",
-			filters={"name": ["in", sorted(courses)]},
-			fields=["name", "title", "status", "published"],
+			filters={} if administrator(user) else {"name": ["in", sorted(courses)]},
+			fields=["name", "title", "status", "published", "biqat_changes_requested"],
 			order_by="title",
 		)
-		if courses
+		if courses or administrator(user)
 		else []
 	)
+	counts = get_pending_count() if grants or administrator(user) else None
 	for row in rows:
-		row.editor = row.name in editors
+		if counts and (administrator(user) or any(r.course == row.name for r in grants)):
+			row.pending = counts["by_course"].get(row.name, 0)
+		row.editor = administrator(user) or row.name in editors
 		row.groups = [r.batch or _("All groups") for r in grants if r.course == row.name]
 	batches = {r.batch for r in grants if r.batch}
 	batches.update(
@@ -88,8 +91,9 @@ def teaching(user):
 	)
 	return {
 		"courses": rows,
+		"can_create": administrator(user) or "Course Creator" in frappe.get_roles(user),
 		"classes": classes,
-		"pending": get_pending_count()["count"] if grants or academic(user) else None,
+		"pending": counts["count"] if counts else None,
 	}
 
 
@@ -99,8 +103,15 @@ def get_workspace(name, user):
 	if name == "Finance":
 		return payments()
 	if name == "Academic":
+		counts = pending_count(frappe._dict(kind="staff", user=user))
 		return {
-			"pending": get_pending_count()["count"],
+			"pending": counts["count"],
+			"outstanding": [
+				{"course": course, "title": frappe.db.get_value("LMS Course", course, "title"),
+				 "count": count, "teachers": frappe.get_all("Biqat Teaching Assignment",
+				 filters={"enabled": 1, "course": course}, pluck="teacher")}
+				for course, count in counts["by_course"].items()
+			],
 			"batches": frappe.db.count("LMS Batch", {"published": 1}),
 			"reviews": frappe.get_all(
 				"LMS Course",
@@ -194,7 +205,7 @@ def reconcile(payment: str):
 
 
 def guard_publication(doc, method=None):
-	if academic(frappe.session.user):
+	if doc.flags.biqat_review or administrator(frappe.session.user):
 		return
 	old = doc.get_doc_before_save()
 	if cint(doc.published) != cint(old.published if old else 0):
@@ -206,13 +217,15 @@ def guard_publication(doc, method=None):
 @frappe.whitelist(methods=["POST"])
 def review_course(course: str, action: str):
 	if action == "submit":
-		if not can_modify_course(course) and not academic(frappe.session.user):
+		if not editor(course, frappe.session.user):
 			frappe.throw(_("Course editor required."), frappe.PermissionError)
 	elif action not in ("return", "publish") or not academic(frappe.session.user):
 		frappe.throw(_("Academic reviewer required."), frappe.PermissionError)
 	doc = frappe.get_doc("LMS Course", course, for_update=True)
 	if doc.published or (action != "submit" and doc.status != "Under Review"):
 		frappe.throw(_("This course is no longer awaiting this action."))
+	doc.flags.biqat_review = True
+	doc.biqat_changes_requested = int(action == "return")
 	doc.status = "Under Review" if action == "submit" else "In Progress"
 	doc.published = int(action == "publish")
 	doc.save(ignore_permissions=True)

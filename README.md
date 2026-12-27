@@ -1,5 +1,7 @@
 # Biqat Learning
 
+See the [role rollout guide](docs/ROLE_ROLLOUT.md) for the updated teaching, grading and sign-in workflow.
+
 Customizations and integrations for the Biqat Frappe Learning platform.
 
 For account setup, instructor access, courses versus batches and the available

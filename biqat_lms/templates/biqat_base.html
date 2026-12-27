@@ -2,6 +2,9 @@
 
 {% block head %}
 <script src="/assets/biqat_lms/js/theme.js?v=1"></script>
+{% if biqat_separate_login() %}
+<script defer src="/assets/biqat_lms/js/sign_in.js?v=1"></script>
+{% endif %}
 {{ super() }}
 <link rel="stylesheet" href="/assets/biqat_lms/css/website-theme.css?v=1" />
 {% endblock %}

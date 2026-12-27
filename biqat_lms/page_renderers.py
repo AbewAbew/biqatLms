@@ -6,10 +6,10 @@ from frappe.website.page_renderers.template_page import TemplatePage
 from lms.lms.utils import get_lms_route
 
 THEME_SCRIPT = '<script src="/assets/biqat_lms/js/theme.js?v=1"></script>'
-CUSTOMIZATION_SCRIPT = '<script src="/assets/biqat_lms/js/lms_customizations.js?v=39"></script>'
+CUSTOMIZATION_SCRIPT = '<script src="/assets/biqat_lms/js/lms_customizations.js?v=40"></script>'
 WORKSPACES = (
 	'<link rel="stylesheet" href="/assets/biqat_lms/css/workspaces.css?v=2">'
-	'<script src="/assets/biqat_lms/js/workspaces.js?v=2"></script>'
+	'<script src="/assets/biqat_lms/js/workspaces.js?v=3"></script>'
 )
 COURSE_LANGUAGE_SCRIPT = '<script src="/assets/biqat_lms/js/course_languages.js?v=3"></script>'
 

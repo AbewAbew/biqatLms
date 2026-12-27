@@ -14,6 +14,15 @@ BATCH_FIELD = {
 	"insert_after": "course",
 }
 GRADING_CUSTOM_FIELDS = {
+	"LMS Course": [{
+		"fieldname": "biqat_changes_requested",
+		"label": "Changes requested",
+		"fieldtype": "Check",
+		"read_only": 1,
+		"hidden": 1,
+		"no_copy": 1,
+		"insert_after": "status",
+	}],
 	"LMS Payment": [
 		{
 			"fieldname": "biqat_checked_by",

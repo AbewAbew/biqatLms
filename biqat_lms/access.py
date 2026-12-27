@@ -34,6 +34,10 @@ def review_existing_access():
 	}
 
 
+def administrator(user):
+	return user == "Administrator" or "System Manager" in frappe.get_roles(user)
+
+
 def academic(user):
 	return user == "Administrator" or bool(ACADEMIC.intersection(frappe.get_roles(user)))
 
@@ -55,7 +59,7 @@ def assignments(user):
 def current_grader():
 	user = frappe.session.user
 	if user and user != "Guest":
-		if academic(user):
+		if administrator(user):
 			return frappe._dict(kind="staff", profile=None, user=user)
 		grants = assignments(user)
 		if grants and len({r.profile for r in grants}) == 1:
@@ -108,6 +112,9 @@ def capture_batch(doc, method=None):
 			doc.comments = doc.evaluator = doc.biqat_graded_by = doc.biqat_attributed_instructor = None
 	else:
 		doc.course = frappe.db.get_value("LMS Quiz", doc.quiz, "course")
+	from biqat_lms.accounts import learner_record
+
+	learner_record(doc)
 	doc.biqat_batch = None
 	if not doc.course or not doc.member:
 		return
@@ -138,7 +145,7 @@ def protect_submission(doc, method=None):
 	for field in ("biqat_graded_by", "biqat_attributed_instructor"):
 		doc.set(field, old.get(field))
 	if any(old.get(k) != doc.get(k) for k in ("status", "comments", "evaluator")):
-		if doc.member == frappe.session.user or not academic(frappe.session.user):
+		if doc.member == frappe.session.user or not administrator(frappe.session.user):
 			frappe.throw(_("Ask an authorized reviewer to use Grading."), frappe.PermissionError)
 
 
@@ -146,6 +153,8 @@ def protect_submission(doc, method=None):
 # Teaching assignments grant access only via the scoped Grading API.
 def submission_permission(doc, user=None, ptype=None):
 	user = user or frappe.session.user
+	if academic(user) and not administrator(user) and ptype in {"write", "create", "delete", "share"}:
+		return False
 	if ptype == "create" or academic(user):
 		return None
 	if doc.member != user or ptype in {"share", "delete"}:
@@ -181,7 +190,7 @@ def payment_permission(doc, user=None, ptype=None):
 
 def course_permission(doc, user=None, ptype=None):
 	user = user or frappe.session.user
-	if ptype in {"write", "delete", "share", "submit", "cancel"} and not academic(user):
+	if ptype in {"write", "delete", "share", "submit", "cancel"} and not administrator(user):
 		if not frappe.db.exists(
 			"Course Instructor",
 			{
