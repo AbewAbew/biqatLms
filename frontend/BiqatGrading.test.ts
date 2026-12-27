@@ -17,6 +17,8 @@ vi.mock('frappe-ui', () => ({
   call,
   toast: { error, success: vi.fn() },
   Button: { template: '<button><slot/></button>' },
+  Checkbox: { template: '<input type="checkbox" />' },
+  TabButtons: { template: '<div />' },
   Badge: { template: '<span><slot/></span>' },
   FormControl: {
     props: ['modelValue'],
@@ -56,6 +58,28 @@ it('opens the selected course and requires an explicit mark including zero', asy
   await save.trigger('click')
   await flushPromises()
   expect(call.mock.calls[3][1]).toMatchObject({ quiz_result: 'q1', marks: 0 })
+  wrapper.unmount()
+  vi.unstubAllGlobals()
+})
+
+it('clears the course filter and can move from an empty queue to graded work', async () => {
+  const translate = (s: string) => s
+  vi.stubGlobal('__', translate)
+  call.mockReset()
+    .mockResolvedValueOnce({ kind: 'instructor' })
+    .mockResolvedValueOnce({ courses: [{ name: 'arbitration', title: 'Arbitration' }] })
+    .mockResolvedValue({ rows: [] })
+  const wrapper = mount(Grading, { global: { mocks: { __: translate } } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('No matching submissions')
+  await wrapper.get('main button').trigger('click')
+  await flushPromises()
+  expect(call.mock.calls.at(-1)?.[1].course).toBe('')
+  expect(wrapper.text()).toContain('No pending submissions')
+  await wrapper.get('main button').trigger('click')
+  await flushPromises()
+  expect(call.mock.calls.at(-1)?.[1].status).toBe('graded')
+  expect(wrapper.text()).toContain('No graded submissions yet')
   wrapper.unmount()
   vi.unstubAllGlobals()
 })

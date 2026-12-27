@@ -7,62 +7,95 @@
 			<h1 class="text-lg font-semibold text-ink-gray-9">{{ __('Grading') }}</h1>
 		</template>
 		<template #right-header>
-			<label
+			<Checkbox
 				v-if="context.kind === 'instructor'"
-				class="flex items-center gap-2 text-sm text-ink-gray-7"
-			>
-				<input
-					type="checkbox"
-					:checked="!!context.notify_on_submission"
-					@change="toggleMail"
-				/>
-				{{ __('Daily email summary') }}
-			</label>
+				:label="__('Daily email summary')"
+				:modelValue="!!context.notify_on_submission"
+				:disabled="savingMail"
+				@update:modelValue="toggleMail"
+			/>
 		</template>
 	</LayoutHeader>
-	<main class="mx-auto max-w-5xl space-y-5 p-4 sm:p-6 text-ink-gray-9">
+	<main class="w-full min-w-0 space-y-5 px-3 py-5 text-ink-gray-9 sm:px-5">
 		<p v-if="error" role="alert" class="text-ink-red-4">{{ error }}</p>
 		<template v-if="!selected">
-			<div class="flex flex-wrap gap-2">
+			<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+				<TabButtons v-model="status" :options="tabs" class="w-fit shrink-0" />
+				<div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-5 lg:w-3/4">
+					<FormControl
+						class="min-w-0 sm:col-span-2"
+						type="select"
+						:aria-label="__('Course')"
+						:options="courses"
+						v-model="course"
+					/>
+					<FormControl
+						type="select"
+						:aria-label="__('Type')"
+						:options="types"
+						v-model="kind"
+					/>
+					<FormControl
+						class="col-span-2 row-start-1 sm:row-auto"
+						type="text"
+						:aria-label="__('Search by student or title')"
+						:placeholder="__('Student or title')"
+						v-model="search"
+					>
+						<template #prefix>
+							<span class="lucide-search size-4 text-ink-gray-5" />
+						</template>
+					</FormControl>
+				</div>
+			</div>
+			<p v-if="loading && !rows.length" role="status">{{ __('Loading…') }}</p>
+			<div
+				v-else-if="!rows.length && !error"
+				class="flex flex-col items-center gap-3 rounded-lg border border-outline-gray-2 px-4 py-12 text-center"
+			>
+				<span class="lucide-list-checks size-7 text-ink-gray-5" aria-hidden="true" />
+				<div class="space-y-2" role="status">
+					<h2 class="text-lg-semibold">
+						{{
+							filtered
+								? __('No matching submissions')
+								: status === 'pending'
+									? __('No pending submissions')
+									: __('No graded submissions yet')
+						}}
+					</h2>
+					<p class="text-base text-ink-gray-6">
+						{{
+							filtered
+								? __('Try another course, submission type or search term.')
+								: status === 'pending'
+									? __(
+											'Assignments and written quiz answers will appear here when students submit them.',
+										)
+									: __(
+											'Completed reviews will appear here once you save a grade.',
+										)
+						}}
+					</p>
+				</div>
+				<Button v-if="filtered" variant="outline" @click="clearFilters">{{
+					__('Clear filters')
+				}}</Button>
 				<Button
-					v-for="tab in ['pending', 'graded']"
-					:key="tab"
-					:variant="status === tab ? 'solid' : 'outline'"
-					@click="status = tab"
+					v-else-if="status === 'pending'"
+					variant="outline"
+					@click="status = 'graded'"
+					>{{ __('View graded submissions') }}</Button
 				>
-					{{ tab === 'pending' ? __('Pending') : __('Graded') }}
-				</Button>
 			</div>
-			<div class="grid gap-3 sm:grid-cols-3">
-				<FormControl
-					type="select"
-					:label="__('Course')"
-					:options="courses"
-					v-model="course"
-				/>
-				<FormControl type="select" :label="__('Type')" :options="types" v-model="kind" />
-				<FormControl
-					:label="__('Search')"
-					:placeholder="__('Student or title')"
-					v-model="search"
-				/>
-			</div>
-			<p v-if="loading" role="status">{{ __('Loading…') }}</p>
-			<p v-else-if="!rows.length && !error" class="text-ink-gray-6">
-				{{
-					status === 'pending'
-						? __('No submissions awaiting review.')
-						: __('No graded submissions found.')
-				}}
-			</p>
-			<div v-else class="divide-y rounded-lg border">
+			<div v-else-if="rows.length" class="divide-y rounded-lg border">
 				<button
 					v-for="row in rows"
 					:key="row.id"
 					class="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-surface-gray-2"
 					@click="open(row)"
 				>
-					<div class="min-w-0 space-y-2">
+					<div class="min-w-0 break-words space-y-2">
 						<div class="flex items-center gap-2 text-sm text-ink-gray-6">
 							<Badge>{{
 								row.kind === 'quiz' ? __('Quiz') : __('Assignment')
@@ -82,7 +115,9 @@
 					</div>
 				</button>
 			</div>
-			<Button v-if="more" @click="load(true)">{{ __('Load more') }}</Button>
+			<Button v-if="more && rows.length" :disabled="loading" @click="load(true)">{{
+				__('Load more')
+			}}</Button>
 		</template>
 		<template v-else>
 			<div class="space-y-2">
@@ -118,7 +153,9 @@
 					v-html="sanitizeHTML(item.prompt || '')"
 				/>
 				<div class="space-y-3 rounded-lg bg-surface-gray-2 p-4">
-					<p class="text-sm font-medium text-ink-gray-7">{{ __('Student response') }}</p>
+					<p class="text-sm font-medium text-ink-gray-7">
+						{{ __('Student response') }}
+					</p>
 					<div
 						class="prose max-w-none whitespace-pre-wrap break-words text-ink-gray-9"
 						v-html="sanitizeHTML(item.answer || '')"
@@ -156,9 +193,12 @@
 						v-model="item.status"
 						@update:modelValue="item.saved = false"
 					/>
-					<Button variant="solid" :disabled="saving || item.saved" @click="save(item)">{{
-						__('Save grade')
-					}}</Button>
+					<Button
+						variant="solid"
+						:disabled="saving || item.saved"
+						@click="save(item)"
+						>{{ __('Save grade') }}</Button
+					>
 				</div>
 			</article>
 		</template>
@@ -168,7 +208,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Badge, Button, FormControl, call, toast } from 'frappe-ui'
+import { Badge, Button, Checkbox, TabButtons, FormControl, call, toast } from 'frappe-ui'
 import LayoutHeader from '@/components/Layouts/LayoutHeader.vue'
 import { cleanError, sanitizeHTML } from '@/utils'
 
@@ -177,6 +217,12 @@ const course = ref(route.query.course || '')
 const kind = ref('')
 const status = ref('pending')
 const search = ref('')
+const tabs = [
+	{ label: __('Pending'), value: 'pending' },
+	{ label: __('Graded'), value: 'graded' },
+]
+const savingMail = ref(false)
+const filtered = computed(() => !!(course.value || kind.value || search.value))
 const context = ref({})
 const selected = ref(null)
 const credit = ref('')
@@ -236,7 +282,15 @@ async function load(append = false) {
 		if (id === seq) loading.value = false
 	}
 }
-watch([course, kind, status], () => load())
+function clearFilters() {
+	search.value = ''
+	course.value = ''
+	kind.value = ''
+}
+watch([course, kind, status], () => {
+	clearTimeout(timer)
+	load()
+})
 watch(search, () => {
 	clearTimeout(timer)
 	timer = setTimeout(() => load(), 300)
@@ -271,15 +325,20 @@ function open(row) {
 	}
 	credit.value = row.attributed_instructor || ''
 }
-async function toggleMail(event) {
-	const input = event.target
+async function toggleMail(enabled) {
+	if (savingMail.value) return
+	const previous = context.value.notify_on_submission
+	context.value.notify_on_submission = enabled
+	savingMail.value = true
 	try {
 		context.value.notify_on_submission = (
-			await api('set_my_notification_preference', { enabled: Number(input.checked) })
+			await api('set_my_notification_preference', { enabled: Number(enabled) })
 		).notify_on_submission
 	} catch (e) {
-		input.checked = !input.checked
+		context.value.notify_on_submission = previous
 		toast.error(message(e))
+	} finally {
+		savingMail.value = false
 	}
 }
 async function save(item) {
